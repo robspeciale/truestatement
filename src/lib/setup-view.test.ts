@@ -17,6 +17,12 @@ describe("resolveSetupScreen", () => {
     });
   });
 
+  it("does not fall through to create vault when public config failed to load", () => {
+    expect(resolveSetupScreen({ authStatus: "config-error", cloudCopy: "idle" })).toEqual({
+      kind: "config-error",
+    });
+  });
+
   it("waits on a loading state while a signed-in cloud copy is checked", () => {
     for (const cloudCopy of ["idle", "checking"] as CloudCopyStatus[]) {
       expect(resolveSetupScreen({ authStatus: "signed-in", cloudCopy, email: "a@b.c" })).toEqual({

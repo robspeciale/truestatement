@@ -6,13 +6,25 @@ import { loadFile, loadMeta, saveChildren, saveDraft, saveEntries, saveFile, sav
 import { assertFileCount, metaFromFile } from "@/lib/files";
 import { buildVerificationExport } from "@/lib/export-json";
 import { buildRecordPdf } from "@/lib/pdf";
-import { RestoreError } from "@/lib/restore";
 import { safePreviewType } from "@/lib/safe-mime";
-import { SIGN_IN_TO_SYNC, NO_CLOUD_COPY } from "@/lib/auth-messages";
+import { SIGN_IN_TO_SYNC, NO_CLOUD_COPY, FIRST_COPY_FAILED } from "@/lib/auth-messages";
+import { notifyVaultPresent, subscribeVaultPresent } from "@/lib/vault-channel";
+import { RestoreError } from "@/lib/restore";
+import { uploadFirstCloudCopy } from "@/lib/setup-bind";
+import { createSetupGate } from "@/lib/setup-gate";
 import type { CloudCopyStatus } from "@/lib/setup-view";
 import { rotateSyncToken, downloadSnapshot, hasCloudSnapshot, uploadSnapshot } from "@/lib/sync";
 import { stampHash } from "@/lib/timestamps";
-import type { Attestation, Child, Draft, IntegrityReport, SealedEntry, Settings, VaultMeta } from "@/lib/types";
+import type {
+  Attestation,
+  BackupFile,
+  Child,
+  Draft,
+  IntegrityReport,
+  SealedEntry,
+  Settings,
+  VaultMeta,
+} from "@/lib/types";
 import { emptyDraft } from "@/lib/draft";
 import { createMutationQueue } from "@/lib/queue";
 import {
@@ -49,10 +61,20 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings>(emptySettings);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [cloudProbe, setCloudProbe] = useState<{
-    token: string;
+    userId: string;
     status: Exclude<CloudCopyStatus, "idle">;
   } | null>(null);
   const [cloudCopyTick, setCloudCopyTick] = useState(0);
+  const [setupInFlight, setSetupInFlight] = useState(false);
+  const setupInFlightRef = useRef(false);
+  const setupGateRef = useRef(createSetupGate());
+  const authRef = useRef(auth);
+  const accessTokenRef = useRef(auth.accessToken);
+
+  useEffect(() => {
+    authRef.current = auth;
+    accessTokenRef.current = auth.accessToken;
+  });
 
   const publish = useCallback((vault: OpenVault) => {
     open.current = vault;
@@ -68,26 +90,44 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (status !== "setup" || auth.status !== "signed-in" || !auth.accessToken) {
+    return subscribeVaultPresent(() => {
+      if (open.current || setupInFlightRef.current) {
+        return;
+      }
+      setupGateRef.current.cancel();
+      void loadMeta().then((found) => {
+        if (found) {
+          setStatus("locked");
+        }
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    const userId = auth.user?.id;
+    if (status !== "setup" || auth.status !== "signed-in" || !userId) {
       return;
     }
-    const token = auth.accessToken;
+    const token = accessTokenRef.current;
+    if (!token) {
+      return;
+    }
     let cancelled = false;
     void hasCloudSnapshot({ accessToken: token })
       .then((present) => {
         if (!cancelled) {
-          setCloudProbe({ token, status: present ? "present" : "absent" });
+          setCloudProbe({ userId, status: present ? "present" : "absent" });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setCloudProbe({ token, status: "error" });
+          setCloudProbe({ userId, status: "error" });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [status, auth.status, auth.accessToken, cloudCopyTick]);
+  }, [status, auth.status, auth.user?.id, cloudCopyTick]);
 
   const retryCloudCopy = useCallback(() => {
     setCloudProbe(null);
@@ -95,37 +135,103 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const cloudCopy: CloudCopyStatus =
-    status === "setup" && auth.status === "signed-in" && auth.accessToken
-      ? cloudProbe && cloudProbe.token === auth.accessToken
+    status === "setup" && auth.status === "signed-in" && auth.user?.id
+      ? cloudProbe && cloudProbe.userId === auth.user.id
         ? cloudProbe.status
         : "checking"
       : "idle";
 
-  const setup = useCallback(async (passphrase: string, displayName: string) => {
-    setError(null);
-    const vault = await createVault(passphrase, displayName);
-    if (auth.accessToken) {
-      try {
-        const backup = await exportEncryptedBackup(vault, passphrase);
-        const result = await uploadSnapshot(backup, {
-          accessToken: auth.accessToken,
-          vaultToken: vault.syncToken,
-        });
-        if (result.ok) {
-          vault.settings = {
-            ...vault.settings,
-            lastSyncAt: new Date().toISOString(),
-            syncEnabled: true,
-          };
-          await saveSettings(vault.key, vault.meta.vaultId, vault.settings);
-        }
-      } catch {
-        // Local vault is still created if the first copy fails.
+  const lock = useCallback(() => {
+    open.current = null;
+    Object.values(urls.current).forEach((url) => URL.revokeObjectURL(url));
+    urls.current = {};
+    setEntries([]);
+    setKids([]);
+    setDraft(null);
+    setIntegrity(null);
+    setStatus("locked");
+  }, []);
+
+  const beginSetupWork = useCallback(() => {
+    setupInFlightRef.current = true;
+    setSetupInFlight(true);
+  }, []);
+
+  const endSetupWork = useCallback(() => {
+    setupInFlightRef.current = false;
+    setSetupInFlight(false);
+  }, []);
+
+  const stillSignedIn = useCallback(() => {
+    return authRef.current.status === "signed-in" && !!authRef.current.user?.id;
+  }, []);
+
+  const openIfStillLive = useCallback(
+    async (vault: OpenVault, passphrase: string, token: number) => {
+      if (!setupGateRef.current.isLive(token)) {
+        if (open.current) lock();
+        else setStatus("locked");
+        return;
       }
+      const accessToken = accessTokenRef.current;
+      let copyError: string | null = null;
+      if (accessToken && stillSignedIn()) {
+        try {
+          const result = await uploadFirstCloudCopy(vault, passphrase, accessToken);
+          if (!result.ok) {
+            copyError = result.message || FIRST_COPY_FAILED;
+          }
+        } catch {
+          copyError = FIRST_COPY_FAILED;
+        }
+      }
+      if (!setupGateRef.current.isLive(token)) {
+        lock();
+        return;
+      }
+      publish(vault);
+      if (!setupGateRef.current.isLive(token)) {
+        lock();
+        return;
+      }
+      setStatus("unlocked");
+      notifyVaultPresent();
+      if (copyError) {
+        setError(copyError);
+      }
+    },
+    [lock, publish, stillSignedIn],
+  );
+
+  const setup = useCallback(async (passphrase: string, displayName: string) => {
+    const token = setupGateRef.current.token();
+    setError(null);
+    beginSetupWork();
+    try {
+      const vault = await createVault(passphrase, displayName);
+      await openIfStillLive(vault, passphrase, token);
+    } finally {
+      endSetupWork();
     }
-    publish(vault);
-    setStatus("unlocked");
-  }, [auth.accessToken, publish]);
+  }, [beginSetupWork, endSetupWork, openIfStillLive]);
+
+  const restoreFromFileAtSetup = useCallback(async (passphrase: string, file: File) => {
+    const token = setupGateRef.current.token();
+    setError(null);
+    beginSetupWork();
+    try {
+      let parsed: BackupFile;
+      try {
+        parsed = JSON.parse(await file.text()) as BackupFile;
+      } catch {
+        throw new RestoreError("Backup is not a vault snapshot.", "INVALID");
+      }
+      const vault = await openVaultFromBackup(passphrase, parsed, { freshIdentity: true });
+      await openIfStillLive(vault, passphrase, token);
+    } finally {
+      endSetupWork();
+    }
+  }, [beginSetupWork, endSetupWork, openIfStillLive]);
 
   const unlock = useCallback(async (passphrase: string) => {
     setError(null);
@@ -144,24 +250,16 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     }
   }, [auth.accessToken, publish]);
 
-  const lock = useCallback(() => {
-    open.current = null;
-    Object.values(urls.current).forEach((url) => URL.revokeObjectURL(url));
-    urls.current = {};
-    setEntries([]);
-    setKids([]);
-    setDraft(null);
-    setIntegrity(null);
-    setStatus("locked");
-  }, []);
-
   const previousAuth = useRef(auth.status);
   useEffect(() => {
     const previous = previousAuth.current;
     previousAuth.current = auth.status;
     const leftAccount = previous === "signed-in" || previous === "recovery";
-    if (leftAccount && auth.status === "signed-out" && status === "unlocked") {
-      lock();
+    if (leftAccount && auth.status === "signed-out") {
+      setupGateRef.current.cancel();
+      if (status === "unlocked" || setupInFlightRef.current || open.current) {
+        lock();
+      }
     }
   }, [auth.status, lock, status]);
 
@@ -428,7 +526,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       if (!vault) {
         throw new RestoreError("Unlock the vault before restoring.", "PASSPHRASE");
       }
-      const parsed = JSON.parse(await file.text()) as import("@/lib/types").BackupFile;
+      const parsed = JSON.parse(await file.text()) as BackupFile;
       const reopened = await restoreFromBackup(vault, passphrase, parsed, replace ? "replace" : "apply");
       if (reopened.replacedSyncToken && reopened.replacedSyncToken !== reopened.syncToken && auth.accessToken) {
         await rotateSyncToken(reopened.meta.vaultId, reopened.replacedSyncToken, reopened.syncToken, {
@@ -464,14 +562,33 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     if (!auth.accessToken) {
       throw new Error(SIGN_IN_TO_SYNC);
     }
-    const backup = await downloadSnapshot({ accessToken: auth.accessToken });
-    if (!backup) {
-      throw new Error(NO_CLOUD_COPY);
+    const token = setupGateRef.current.token();
+    beginSetupWork();
+    try {
+      const backup = await downloadSnapshot({ accessToken: auth.accessToken });
+      if (!backup) {
+        throw new Error(NO_CLOUD_COPY);
+      }
+      if (!setupGateRef.current.isLive(token) || !stillSignedIn()) {
+        setStatus("locked");
+        return;
+      }
+      const vault = await openVaultFromBackup(passphrase, backup);
+      if (!setupGateRef.current.isLive(token) || !stillSignedIn()) {
+        lock();
+        return;
+      }
+      publish(vault);
+      if (!setupGateRef.current.isLive(token) || !stillSignedIn()) {
+        lock();
+        return;
+      }
+      setStatus("unlocked");
+      notifyVaultPresent();
+    } finally {
+      endSetupWork();
     }
-    const vault = await openVaultFromBackup(passphrase, backup);
-    publish(vault);
-    setStatus("unlocked");
-  }, [auth.accessToken, publish]);
+  }, [auth.accessToken, beginSetupWork, endSetupWork, lock, publish, stillSignedIn]);
 
   const value = useMemo<VaultContextValue>(
     () => ({
@@ -484,7 +601,9 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       settings,
       integrity,
       cloudCopy,
+      setupInFlight,
       setup,
+      restoreFromFileAtSetup,
       unlock,
       lock,
       persistDraft,
@@ -515,7 +634,9 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       settings,
       integrity,
       cloudCopy,
+      setupInFlight,
       setup,
+      restoreFromFileAtSetup,
       unlock,
       lock,
       persistDraft,

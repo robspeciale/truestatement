@@ -10,6 +10,7 @@ import {
 import { bytesToBase64, base64ToBytes } from "./bytes";
 import {
   clearFiles,
+  insertMetaExclusive,
   loadChildren,
   loadDraft,
   loadEntries,
@@ -23,6 +24,7 @@ import {
   saveFile,
   saveMeta,
   saveSettings,
+  VaultExistsError,
 } from "./db";
 import { RestoreError, type RestoreMode, inspectBackup, assertRestoreAllowed } from "./restore";
 import type { BackupFile, Child, Draft, SealedEntry, Settings, VaultMeta } from "./types";
@@ -42,6 +44,15 @@ export interface OpenVault {
 async function persistOpen(open: OpenVault): Promise<void> {
   const { key, meta } = open;
   await saveMeta(meta);
+  await saveEntries(key, meta.vaultId, open.entries);
+  await saveChildren(key, meta.vaultId, open.children);
+  await saveDraft(key, meta.vaultId, open.draft);
+  await saveSettings(key, meta.vaultId, open.settings);
+}
+
+async function persistNewOpen(open: OpenVault): Promise<void> {
+  const { key, meta } = open;
+  await insertMetaExclusive(meta);
   await saveEntries(key, meta.vaultId, open.entries);
   await saveChildren(key, meta.vaultId, open.children);
   await saveDraft(key, meta.vaultId, open.draft);
@@ -69,7 +80,7 @@ export async function createVault(passphrase: string, displayName: string): Prom
     appearance: "system",
   };
   const open: OpenVault = { key, syncToken, meta, entries: [], children: [], draft: null, settings };
-  await persistOpen(open);
+  await persistNewOpen(open);
   return open;
 }
 
@@ -218,26 +229,38 @@ export async function restoreSnapshot(
   key: CryptoKey,
   meta: VaultMeta,
   snapshot: VaultSnapshot,
+  exclusive = false,
 ): Promise<void> {
-  await saveMeta({ ...meta, vaultId: snapshot.vaultId });
-  await saveEntries(key, snapshot.vaultId, snapshot.entries);
-  await saveChildren(key, snapshot.vaultId, snapshot.children);
-  await saveSettings(key, snapshot.vaultId, snapshot.settings);
-  await saveDraft(key, snapshot.vaultId, null);
+  const vaultId = meta.vaultId;
+  const nextMeta = { ...meta, vaultId };
+  if (exclusive) {
+    await insertMetaExclusive(nextMeta);
+  } else {
+    await saveMeta(nextMeta);
+  }
+  await saveEntries(key, vaultId, snapshot.entries);
+  await saveChildren(key, vaultId, snapshot.children);
+  await saveSettings(key, vaultId, snapshot.settings);
+  await saveDraft(key, vaultId, null);
   await clearFiles();
   for (const file of snapshot.files) {
-    await saveFile(key, snapshot.vaultId, file.id, base64ToBytes(file.bytesBase64));
+    await saveFile(key, vaultId, file.id, base64ToBytes(file.bytesBase64));
   }
 }
 
-/** New device: decrypt a cloud copy with the vault passphrase and create local meta. */
-export async function openVaultFromBackup(passphrase: string, file: BackupFile): Promise<OpenVault> {
+/** New device: decrypt a cloud or file backup with the vault passphrase and create local meta. */
+export async function openVaultFromBackup(
+  passphrase: string,
+  file: BackupFile,
+  options: { freshIdentity?: boolean } = {},
+): Promise<OpenVault> {
   const { snapshot } = await inspectBackup(passphrase, file, []);
   const salt = randomBytes(16);
   const { key, syncToken } = await deriveVaultSecrets(passphrase, salt, KDF_ITERATIONS);
-  const verifier = await makeVerifier(key, snapshot.vaultId);
+  const vaultId = options.freshIdentity ? globalThis.crypto.randomUUID() : snapshot.vaultId;
+  const verifier = await makeVerifier(key, vaultId);
   const meta: VaultMeta = {
-    vaultId: snapshot.vaultId,
+    vaultId,
     saltBase64: bytesToBase64(salt),
     iterations: KDF_ITERATIONS,
     verifierIvBase64: verifier.ivBase64,
@@ -245,7 +268,7 @@ export async function openVaultFromBackup(passphrase: string, file: BackupFile):
     createdAt: new Date().toISOString(),
     aadBound: true,
   };
-  await restoreSnapshot(key, meta, snapshot);
+  await restoreSnapshot(key, meta, snapshot, true);
   const open: OpenVault = {
     key,
     syncToken,
@@ -281,5 +304,5 @@ export async function restoreFromBackup(
   return unlockVault(passphrase);
 }
 
-export { RestoreError };
+export { RestoreError, VaultExistsError };
 export type { RestoreMode };

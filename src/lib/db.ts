@@ -58,6 +58,24 @@ export async function saveMeta(meta: VaultMeta): Promise<void> {
   await db.meta.put(meta);
 }
 
+export class VaultExistsError extends Error {
+  constructor(message = "A vault already exists on this device. Unlock it instead.") {
+    super(message);
+    this.name = "VaultExistsError";
+  }
+}
+
+/** First-time setup only. Refuses if another tab already wrote meta. */
+export async function insertMetaExclusive(meta: VaultMeta): Promise<void> {
+  await db.transaction("rw", db.meta, async () => {
+    const existing = await db.meta.toCollection().first();
+    if (existing) {
+      throw new VaultExistsError();
+    }
+    await db.meta.put(meta);
+  });
+}
+
 async function putRecord(id: string, blob: EncryptedBlob): Promise<void> {
   await db.records.put({ id, ...blob });
 }

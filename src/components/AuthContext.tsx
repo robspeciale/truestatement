@@ -3,7 +3,13 @@
 import { createContext, useContext } from "react";
 import type { PublicSupabaseConfig } from "@/lib/supabase/env";
 
-export type AuthStatus = "loading" | "unavailable" | "signed-out" | "signed-in" | "recovery";
+export type AuthStatus =
+  | "loading"
+  | "unavailable"
+  | "config-error"
+  | "signed-out"
+  | "signed-in"
+  | "recovery";
 
 export interface AuthUser {
   id: string;
@@ -21,6 +27,8 @@ export interface AuthContextValue {
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
+  retryConfig: () => void;
+  continueOffline: () => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

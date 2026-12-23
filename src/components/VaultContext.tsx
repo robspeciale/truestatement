@@ -17,7 +17,9 @@ export interface VaultContextValue {
   settings: Settings;
   integrity: IntegrityReport | null;
   cloudCopy: CloudCopyStatus;
+  setupInFlight: boolean;
   setup: (passphrase: string, displayName: string) => Promise<void>;
+  restoreFromFileAtSetup: (passphrase: string, file: File) => Promise<void>;
   unlock: (passphrase: string) => Promise<void>;
   lock: () => void;
   persistDraft: (draft: Draft | null) => Promise<void>;

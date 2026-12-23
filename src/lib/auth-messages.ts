@@ -12,6 +12,9 @@ export const CREATE_VAULT_LOCAL_HINT =
 export const CREATE_VAULT_SIGNED_IN_HINT =
   "This vault passphrase encrypts your records on this device. It is separate from your account password. If you forget it, the records cannot be recovered.";
 
+export const FILE_BACKUP_SETUP_HINT =
+  "Restore an encrypted backup file before creating a new vault. Creating a vault first links this account to a new empty record.";
+
 export const SIGNED_OUT_HINT =
   "Sign in or create an account. The account password is not the passphrase that seals your record.";
 
@@ -27,6 +30,16 @@ export const CONFIRM_EMAIL =
 export const SIGN_IN_TO_SYNC = "Sign in to save an encrypted copy on other devices.";
 
 export const AUTH_UNAVAILABLE = "Account sign-in is not enabled on this server. Records stay on this device.";
+
+export const CONFIG_LOAD_FAILED =
+  "Could not reach sign-in. Check your connection and try again.";
+
+export const CONTINUE_OFFLINE = "Use this device only";
+
+export const CLOUD_RESTORE_FAILED =
+  "Could not open the encrypted copy. Check the passphrase and try again.";
+
+export const FIRST_COPY_FAILED = "Could not save an encrypted copy. You can retry from You.";
 
 /** Generic account error. Never echo provider strings (they can leak whether an email exists). */
 export const AUTH_FAILED = "Could not continue. Check the details and try again.";

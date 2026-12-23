@@ -8,7 +8,7 @@ import { cn } from "./ts/cn";
 import { useVault } from "./VaultContext";
 
 export function CreateVaultForm() {
-  const { setup, error } = useVault();
+  const { setup, error, setupInFlight } = useVault();
   const [displayName, setDisplayName] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -84,8 +84,8 @@ export function CreateVaultForm() {
           {localError || error}
         </p>
       )}
-      <Button type="submit" block disabled={busy} data-testid="unlock" className="min-h-[52px]">
-        {busy ? "Creating" : "Create vault"}
+      <Button type="submit" block disabled={busy || setupInFlight} data-testid="unlock" className="min-h-[52px]">
+        {busy || setupInFlight ? "Creating" : "Create vault"}
       </Button>
     </form>
   );

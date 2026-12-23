@@ -1,4 +1,10 @@
-export type SetupAuthStatus = "loading" | "unavailable" | "signed-out" | "signed-in" | "recovery";
+export type SetupAuthStatus =
+  | "loading"
+  | "unavailable"
+  | "config-error"
+  | "signed-out"
+  | "signed-in"
+  | "recovery";
 
 export type CloudCopyStatus = "idle" | "checking" | "present" | "absent" | "error";
 
@@ -7,7 +13,8 @@ export type SetupScreen =
   | { kind: "account" }
   | { kind: "create-vault"; signedIn: boolean; email?: string }
   | { kind: "restore"; email?: string }
-  | { kind: "cloud-error"; email?: string };
+  | { kind: "cloud-error"; email?: string }
+  | { kind: "config-error" };
 
 /**
  * Which setup screen to show on a device with no local vault.
@@ -24,6 +31,8 @@ export function resolveSetupScreen(input: {
       return { kind: "loading" };
     case "unavailable":
       return { kind: "create-vault", signedIn: false };
+    case "config-error":
+      return { kind: "config-error" };
     case "signed-out":
       return { kind: "account" };
     case "recovery":

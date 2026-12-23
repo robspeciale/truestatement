@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { NO_CLOUD_COPY } from "@/lib/auth-messages";
+import { CLOUD_RESTORE_FAILED } from "@/lib/auth-messages";
 import { Button } from "./ts/Button";
 import { TextInput } from "./ts/Field";
 import { useAuth } from "./AuthContext";
@@ -28,8 +28,8 @@ export function CloudRestore() {
     setBusy(true);
     try {
       await restoreFromCloud(passphrase);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : NO_CLOUD_COPY);
+    } catch {
+      setError(CLOUD_RESTORE_FAILED);
     } finally {
       setBusy(false);
     }

@@ -3,8 +3,11 @@
 import { useState } from "react";
 import {
   CLOUD_COPY_CHECK_FAILED,
+  CONFIG_LOAD_FAILED,
+  CONTINUE_OFFLINE,
   CREATE_VAULT_LOCAL_HINT,
   CREATE_VAULT_SIGNED_IN_HINT,
+  FILE_BACKUP_SETUP_HINT,
   SIGNED_OUT_HINT,
 } from "@/lib/auth-messages";
 import { LOCK_SEAL_HASH } from "@/lib/lock-seal";
@@ -13,6 +16,7 @@ import { AccountForms } from "./AccountForms";
 import { AuthLoading } from "./AuthLoading";
 import { CloudRestore } from "./CloudRestore";
 import { CreateVaultForm } from "./CreateVaultForm";
+import { SetupFileRestore } from "./SetupFileRestore";
 import { useAuth } from "./AuthContext";
 import { useVault } from "./VaultContext";
 import { Button } from "./ts/Button";
@@ -65,6 +69,7 @@ export function LockScreen() {
   const auth = useAuth();
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [restoreFile, setRestoreFile] = useState(false);
 
   async function onUnlock(value: string) {
     setLocalError(null);
@@ -104,6 +109,24 @@ export function LockScreen() {
     return <AuthLoading />;
   }
 
+  if (screen.kind === "config-error") {
+    return (
+      <SetupFrame subtitle={CONFIG_LOAD_FAILED} compactSeal>
+        <Button type="button" data-testid="retry-public-config" onClick={() => auth.retryConfig()}>
+          Retry
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          data-testid="continue-offline"
+          onClick={() => auth.continueOffline()}
+        >
+          {CONTINUE_OFFLINE}
+        </Button>
+      </SetupFrame>
+    );
+  }
+
   if (screen.kind === "account") {
     return (
       <SetupFrame subtitle={SIGNED_OUT_HINT} compactSeal>
@@ -134,8 +157,32 @@ export function LockScreen() {
 
   if (screen.kind === "create-vault") {
     return (
-      <SetupFrame subtitle={screen.signedIn ? CREATE_VAULT_SIGNED_IN_HINT : CREATE_VAULT_LOCAL_HINT}>
-        <CreateVaultForm />
+      <SetupFrame
+        subtitle={
+          restoreFile && screen.signedIn
+            ? FILE_BACKUP_SETUP_HINT
+            : restoreFile
+              ? "Open an encrypted backup file with your vault passphrase."
+              : screen.signedIn
+                ? CREATE_VAULT_SIGNED_IN_HINT
+                : CREATE_VAULT_LOCAL_HINT
+        }
+      >
+        {restoreFile ? (
+          <SetupFileRestore onBack={() => setRestoreFile(false)} />
+        ) : (
+          <>
+            <CreateVaultForm />
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="setup-file-restore-toggle"
+              onClick={() => setRestoreFile(true)}
+            >
+              Restore from file backup
+            </Button>
+          </>
+        )}
         {screen.signedIn ? (
           <SignedInFooter email={screen.email} onSignOut={() => void auth.signOut()} />
         ) : (
