@@ -3,6 +3,8 @@
 -- The server only ever stores ciphertext, hashes, and auth.uid() → vault_id links.
 -- Account password (Supabase Auth) is not the vault passphrase. A password reset
 -- cannot decrypt sealed records.
+-- Direct REST as `authenticated` or `anon` is denied (403). Reads/writes go
+-- through /api/sync with the server secret key (service_role), which bypasses RLS.
 
 create table if not exists public.vault_snapshots (
   vault_id uuid primary key,
@@ -31,13 +33,7 @@ alter table public.vault_snapshots enable row level security;
 alter table public.vault_auth enable row level security;
 alter table public.vault_owners enable row level security;
 
-grant select, insert, update on table public.vault_snapshots to authenticated;
-grant select, insert, update on table public.vault_auth to authenticated;
-grant select, insert on table public.vault_owners to authenticated;
-revoke all on table public.vault_snapshots from anon;
-revoke all on table public.vault_auth from anon;
-revoke all on table public.vault_owners from anon;
-
+-- Zero client policies. PostgREST as authenticated/anon cannot select, insert, or update.
 drop policy if exists vault_snapshots_select on public.vault_snapshots;
 drop policy if exists vault_snapshots_insert on public.vault_snapshots;
 drop policy if exists vault_snapshots_update on public.vault_snapshots;
@@ -47,39 +43,9 @@ drop policy if exists vault_auth_update on public.vault_auth;
 drop policy if exists vault_owners_select on public.vault_owners;
 drop policy if exists vault_owners_insert on public.vault_owners;
 
-create policy vault_snapshots_select on public.vault_snapshots
-  for select to authenticated
-  using ((select auth.uid()) = user_id);
-
-create policy vault_snapshots_insert on public.vault_snapshots
-  for insert to authenticated
-  with check ((select auth.uid()) = user_id);
-
-create policy vault_snapshots_update on public.vault_snapshots
-  for update to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-create policy vault_auth_select on public.vault_auth
-  for select to authenticated
-  using ((select auth.uid()) = user_id);
-
-create policy vault_auth_insert on public.vault_auth
-  for insert to authenticated
-  with check ((select auth.uid()) = user_id);
-
-create policy vault_auth_update on public.vault_auth
-  for update to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-create policy vault_owners_select on public.vault_owners
-  for select to authenticated
-  using ((select auth.uid()) = user_id);
-
-create policy vault_owners_insert on public.vault_owners
-  for insert to authenticated
-  with check ((select auth.uid()) = user_id);
+revoke all on table public.vault_owners, public.vault_auth, public.vault_snapshots from authenticated;
+revoke all on table public.vault_owners, public.vault_auth, public.vault_snapshots from anon;
+grant all on table public.vault_owners, public.vault_auth, public.vault_snapshots to service_role;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('vault-backups', 'vault-backups', false, 33554432, '{application/json}')

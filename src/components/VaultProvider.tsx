@@ -96,6 +96,16 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     setStatus("locked");
   }, []);
 
+  const previousAuth = useRef(auth.status);
+  useEffect(() => {
+    const previous = previousAuth.current;
+    previousAuth.current = auth.status;
+    const leftAccount = previous === "signed-in" || previous === "recovery";
+    if (leftAccount && auth.status === "signed-out" && status === "unlocked") {
+      lock();
+    }
+  }, [auth.status, lock, status]);
+
   useEffect(() => {
     if (status !== "unlocked") return;
     let timer = window.setTimeout(() => lock(), IDLE_LOCK_MS);

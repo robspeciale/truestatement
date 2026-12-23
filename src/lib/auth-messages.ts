@@ -19,6 +19,9 @@ export const SIGN_IN_TO_SYNC = "Sign in to save an encrypted copy on other devic
 
 export const AUTH_UNAVAILABLE = "Account sign-in is not enabled on this server. Records stay on this device.";
 
+/** Generic account error. Never echo provider strings (they can leak whether an email exists). */
+export const AUTH_FAILED = "Could not continue. Check the details and try again.";
+
 export const RECOVERY_TITLE = "Choose a new sign-in password";
 
 export const RECOVERY_BODY =

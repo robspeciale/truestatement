@@ -22,7 +22,7 @@ TrueStatement is a private, single-user parenting record app (a phone-friendly P
 - Never commit secrets, .env files, or real personal data. Use env vars and the secret store.
 - The server only ever stores ciphertext and hashes; plaintext entries and files never leave the device unencrypted.
 - Validate input at trust boundaries. Found a committed secret? Stop and report it; it needs rotating.
-- `/api/sync` and `/api/stamp` use an in-memory per-IP rate limiter. Best effort only: not shared across instances, resets on restart.
+- `/api/sync` and `/api/stamp` use an in-memory per-IP rate limiter. Best effort only: not shared across instances, resets on restart. When Auth is configured, both require a verified session (401 if missing). Vault tables have RLS enabled with no client policies; `anon`/`authenticated` are revoked so PostgREST is 403.
 
 ## How to work (rules for agents)
 1. Think first. Restate the task, state your assumptions, and ask when something is ambiguous instead of guessing. If a simpler approach exists, say so.

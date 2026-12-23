@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   ACCOUNT_PASSWORD_HINT,
+  AUTH_FAILED,
   AUTH_UNAVAILABLE,
   CONFIRM_EMAIL,
   RESET_PASSWORD_HINT,
@@ -43,8 +44,8 @@ export function AccountForms({ compact = false }: { compact?: boolean }) {
         await auth.resetPassword(email.trim());
         setMessage(RESET_SENT);
       }
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Could not continue");
+    } catch {
+      setMessage(AUTH_FAILED);
     } finally {
       setBusy(false);
     }

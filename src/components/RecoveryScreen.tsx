@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { RECOVERY_BODY, RECOVERY_TITLE } from "@/lib/auth-messages";
+import { AUTH_FAILED, RECOVERY_BODY, RECOVERY_TITLE } from "@/lib/auth-messages";
 import { Button } from "./ts/Button";
 import { TextInput } from "./ts/Field";
 import { useAuth } from "./AuthContext";
@@ -30,8 +30,8 @@ export function RecoveryScreen() {
     try {
       await auth.updatePassword(password);
       router.replace("/");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update password");
+    } catch {
+      setError(AUTH_FAILED);
     } finally {
       setBusy(false);
     }

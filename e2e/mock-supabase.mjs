@@ -63,6 +63,12 @@ function userFrom(req) {
   return [...users.values()].find((u) => u.id === id) ?? null;
 }
 
+function isServiceRole(req) {
+  const token = bearer(req);
+  const key = String(req.headers.apikey || "");
+  return token.startsWith("sb_secret") || key.startsWith("sb_secret");
+}
+
 function sessionBody(user) {
   const access = jwtFor(user);
   return {
@@ -158,6 +164,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (json.password) user.password = String(json.password);
       send(res, 200, { id: user.id, email: user.email });
+      return;
+    }
+    if (url.pathname.startsWith("/rest/v1/") && !isServiceRole(req)) {
+      send(res, 403, { message: "permission denied", code: "42501" });
       return;
     }
     if (url.pathname === "/rest/v1/vault_owners" && req.method === "GET") {

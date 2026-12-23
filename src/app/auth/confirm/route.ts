@@ -1,8 +1,16 @@
-import { type EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+export type AllowedEmailOtpType = "recovery" | "signup" | "email" | "magiclink";
+
+export function allowedEmailOtpType(value: string | null): AllowedEmailOtpType | null {
+  if (value === "recovery" || value === "signup" || value === "email" || value === "magiclink") {
+    return value;
+  }
+  return null;
+}
 
 function safeNext(request: NextRequest, fallback: string): string {
   const raw = request.nextUrl.searchParams.get("next") ?? fallback;
@@ -20,7 +28,7 @@ function safeNext(request: NextRequest, fallback: string): string {
 
 export async function GET(request: NextRequest) {
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
-  const type = request.nextUrl.searchParams.get("type") as EmailOtpType | null;
+  const type = allowedEmailOtpType(request.nextUrl.searchParams.get("type"));
   const next = safeNext(request, type === "recovery" ? "/auth/update-password" : "/");
   if (!tokenHash || !type) {
     return NextResponse.redirect(new URL("/auth/error", request.url));

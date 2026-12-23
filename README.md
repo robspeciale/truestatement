@@ -67,12 +67,12 @@ The Next.js server never sees plaintext entries or files. Sync is optional.
 Do not create a cloud project until you want sync.
 
 1. Create a free [Supabase](https://supabase.com) project.
-2. Run `supabase/schema.sql` in the SQL editor (or `supabase/migrations/20251223_vault_owners.sql` on an existing project). This creates `vault_owners`, adds `user_id` columns, and RLS policies.
+2. Run `supabase/schema.sql` in the SQL editor (or `supabase/migrations/20251223_vault_owners.sql` on an existing project). This creates `vault_owners`, adds `user_id` columns, and enables RLS with **no client policies**. `anon` and `authenticated` are revoked (direct PostgREST is 403). `/api/sync` writes with the server secret key.
 3. In Auth settings, enable email/password. Add redirect URLs: `https://your-domain/auth/callback`, `/auth/confirm`, and `/auth/update-password` (plus `http://localhost:3000/...` for local).
 4. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) in Vercel (or `.env.local`).
 5. In the app, You → create an account (or sign in) → enable the encrypted online copy → Sync now. On a new phone, sign in, then enter the **vault passphrase** to open the copy.
 
-Until those env vars exist, `/api/sync` returns 501 and the app stays local-only. When they exist, `/api/sync` requires a signed-in Supabase session and fails closed (401) without one.
+Until those env vars exist, `/api/sync` returns 501 and the app stays local-only. When they exist, `/api/sync` requires a signed-in Supabase session and fails closed (401) without one. `/api/stamp` stays open when Auth is unset (offline timestamps); when Auth is configured it also requires a session and returns 401 without one.
 
 `/api/sync` and `/api/stamp` apply an in-memory per-IP rate limit (30 requests / 15 minutes). It is best effort: it lives in that server process only, resets on deploy, and is not shared across instances.
 

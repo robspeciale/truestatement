@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import type { PublicSupabaseConfig } from "@/lib/supabase/env";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
+import { AUTH_FAILED, AUTH_UNAVAILABLE } from "@/lib/auth-messages";
 import { AuthContext, type AuthContextValue, type AuthStatus, type AuthUser } from "./AuthContext";
 
 function userFrom(session: Session | null): AuthUser | null {
@@ -87,7 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signUp = useCallback<AuthContextValue["signUp"]>(
     async (email, password) => {
-      if (!client) throw new Error("Account sign-in is not enabled on this server.");
+      if (!client) throw new Error(AUTH_UNAVAILABLE);
       setError(null);
       const { data, error: signError } = await client.auth.signUp({
         email,
@@ -95,8 +96,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         options: { emailRedirectTo: redirectTo("/auth/callback") },
       });
       if (signError) {
-        setError(signError.message);
-        throw signError;
+        setError(AUTH_FAILED);
+        throw new Error(AUTH_FAILED);
       }
       if (!data.session) {
         return "confirm";
@@ -109,12 +110,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback<AuthContextValue["signIn"]>(
     async (email, password) => {
-      if (!client) throw new Error("Account sign-in is not enabled on this server.");
+      if (!client) throw new Error(AUTH_UNAVAILABLE);
       setError(null);
       const { data, error: signError } = await client.auth.signInWithPassword({ email, password });
       if (signError) {
-        setError(signError.message);
-        throw signError;
+        setError(AUTH_FAILED);
+        throw new Error(AUTH_FAILED);
       }
       applySession(data.session, false);
     },
@@ -130,14 +131,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const resetPassword = useCallback<AuthContextValue["resetPassword"]>(
     async (email) => {
-      if (!client) throw new Error("Account sign-in is not enabled on this server.");
+      if (!client) throw new Error(AUTH_UNAVAILABLE);
       setError(null);
       const { error: resetError } = await client.auth.resetPasswordForEmail(email, {
         redirectTo: redirectTo("/auth/callback?type=recovery"),
       });
       if (resetError) {
-        setError(resetError.message);
-        throw resetError;
+        setError(AUTH_FAILED);
+        throw new Error(AUTH_FAILED);
       }
     },
     [client, redirectTo],
@@ -145,12 +146,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updatePassword = useCallback<AuthContextValue["updatePassword"]>(
     async (password) => {
-      if (!client) throw new Error("Account sign-in is not enabled on this server.");
+      if (!client) throw new Error(AUTH_UNAVAILABLE);
       setError(null);
       const { error: updateError } = await client.auth.updateUser({ password });
       if (updateError) {
-        setError(updateError.message);
-        throw updateError;
+        setError(AUTH_FAILED);
+        throw new Error(AUTH_FAILED);
       }
       setStatus("signed-in");
     },
