@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { RECOVERY_BODY, RECOVERY_TITLE } from "@/lib/auth-messages";
 import { Button } from "./ts/Button";
 import { TextInput } from "./ts/Field";
@@ -8,6 +9,7 @@ import { useAuth } from "./AuthContext";
 
 export function RecoveryScreen() {
   const auth = useAuth();
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,6 +29,7 @@ export function RecoveryScreen() {
     setBusy(true);
     try {
       await auth.updatePassword(password);
+      router.replace("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update password");
     } finally {

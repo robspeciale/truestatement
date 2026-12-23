@@ -1,4 +1,5 @@
-import { fetchTimeout, TokenStoreError } from "./sync-auth";
+import { fetchTimeout, hashSyncToken, TokenStoreError } from "./sync-auth";
+import { timingSafeEqual } from "./timing";
 import { assertVaultId } from "./vault-id";
 
 export type BindResult = "ok" | "conflict";
@@ -88,11 +89,18 @@ export function supabaseOwnerStore(
   };
 }
 
+/** Proof that this client already holds a vault that exists on the server. */
+export interface ClaimProof {
+  tokenHashFor: (vaultId: string) => Promise<string | null>;
+  vaultToken: string | null;
+}
+
 /** Resolve the vault this user may touch. Bind on first use when they present a vault id. */
 export async function resolveOwnedVault(
   userId: string,
   presented: string | null,
   store: OwnerStore,
+  claim?: ClaimProof,
 ): Promise<{ vaultId: string } | "unauthorized" | "unbound"> {
   const owned = await store.getVaultId(userId);
   if (owned) {
@@ -103,6 +111,18 @@ export async function resolveOwnedVault(
   }
   if (!presented) {
     return "unbound";
+  }
+  if (claim) {
+    const existing = await claim.tokenHashFor(presented);
+    if (existing) {
+      if (!claim.vaultToken || claim.vaultToken.length < 32) {
+        return "unauthorized";
+      }
+      const presentedHash = await hashSyncToken(claim.vaultToken);
+      if (!timingSafeEqual(existing, presentedHash)) {
+        return "unauthorized";
+      }
+    }
   }
   const bound = await store.bind(userId, presented);
   if (bound !== "ok") {

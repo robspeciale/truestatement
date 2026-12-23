@@ -378,7 +378,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       return SIGN_IN_TO_SYNC;
     }
     const backup = await exportEncryptedBackup(vault, passphrase);
-    const result = await uploadSnapshot(backup, { accessToken: auth.accessToken });
+    const result = await uploadSnapshot(backup, {
+      accessToken: auth.accessToken,
+      vaultToken: vault.syncToken,
+    });
     if (result.ok) {
       const next = { ...vault.settings, lastSyncAt: new Date().toISOString(), syncEnabled: true };
       await saveSettings(vault.key, vault.meta.vaultId, next);

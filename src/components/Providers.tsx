@@ -23,7 +23,7 @@ function Gate({ children }: { children: React.ReactNode }) {
       </ThemeProvider>
     );
   }
-  if (auth.status === "recovery" || pathname.startsWith("/auth/update-password")) {
+  if (auth.status === "recovery" || (pathname.startsWith("/auth/update-password") && auth.status !== "signed-in")) {
     return (
       <ThemeProvider appearance={appearance}>
         <RecoveryScreen />

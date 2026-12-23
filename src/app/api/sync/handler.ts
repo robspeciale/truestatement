@@ -12,6 +12,7 @@ import {
   parseVaultIdParam,
   readVaultToken,
   rotateVaultToken,
+  SYNC_TOKEN_HEADER,
   TokenConflictError,
   TokenStoreError,
   type TokenStore,
@@ -133,7 +134,7 @@ export async function handleSync(
 
   try {
     if (request.method === "GET") {
-      return await handleGet(request, cfg, owners, userId, fetchFn);
+      return await handleGet(request, cfg, store, owners, userId, fetchFn);
     }
     if (request.method === "POST") {
       return await handlePost(request, cfg, store, owners, userId, fetchFn);
@@ -152,8 +153,21 @@ function signedUrlPayload(data: { signedURL?: string; signedUrl?: string }, cfg:
   return signed.startsWith("http") ? signed : `${cfg.url}/storage/v1${signed}`;
 }
 
-async function ownedVault(userId: string, presented: string | null, owners: OwnerStore) {
-  return resolveOwnedVault(userId, presented, owners);
+function claimFrom(request: Request, store: TokenStore) {
+  return {
+    tokenHashFor: (vaultId: string) => store.getHash(vaultId),
+    vaultToken: request.headers.get(SYNC_TOKEN_HEADER)?.trim() || null,
+  };
+}
+
+async function ownedVault(
+  userId: string,
+  presented: string | null,
+  owners: OwnerStore,
+  store: TokenStore,
+  request: Request,
+) {
+  return resolveOwnedVault(userId, presented, owners, claimFrom(request, store));
 }
 
 function presentedVaultId(raw: string | null): string | null | "invalid" {
@@ -166,6 +180,7 @@ function presentedVaultId(raw: string | null): string | null | "invalid" {
 async function handleGet(
   request: Request,
   cfg: SyncConfig,
+  store: TokenStore,
   owners: OwnerStore,
   userId: string,
   fetchFn: typeof fetch,
@@ -174,7 +189,7 @@ async function handleGet(
   if (presented === "invalid") {
     return genericErrorResponse(400);
   }
-  const resolved = await ownedVault(userId, presented, owners);
+  const resolved = await ownedVault(userId, presented, owners, store, request);
   if (resolved === "unauthorized") {
     return genericErrorResponse(401);
   }
@@ -220,7 +235,7 @@ async function handlePost(
   if (presented === "invalid") {
     return genericErrorResponse(400);
   }
-  const resolved = await ownedVault(userId, presented, owners);
+  const resolved = await ownedVault(userId, presented, owners, store, request);
   if (resolved === "unauthorized") {
     return genericErrorResponse(401);
   }

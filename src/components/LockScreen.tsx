@@ -150,7 +150,22 @@ export function LockScreen() {
             </Button>
           </form>
         )}
-        {auth.status === "signed-in" && <CloudRestore />}
+        {auth.status === "signed-in" && accountOpen && <CloudRestore />}
+        {auth.status === "signed-in" && (
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              className="w-full text-center text-sm font-semibold text-ink"
+              data-testid="open-account"
+              onClick={() => setAccountOpen((open) => !open)}
+            >
+              {accountOpen ? "Create a vault on this phone" : "Open the encrypted copy instead"}
+            </button>
+            <Button type="button" variant="secondary" data-testid="account-signout" onClick={() => void auth.signOut()}>
+              Sign out
+            </Button>
+          </div>
+        )}
         {auth.status !== "unavailable" && auth.status !== "loading" && auth.status !== "signed-in" && (
           <div>
             <button

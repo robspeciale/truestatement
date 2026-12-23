@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hashSyncToken } from "./sync-auth";
 import { memoryOwnerStore, resolveOwnedVault } from "./vault-owner";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -22,5 +23,22 @@ describe("resolveOwnedVault", () => {
     expect(await resolveOwnedVault(USER, VAULT, store)).toEqual({ vaultId: VAULT });
     expect(await resolveOwnedVault(OTHER, VAULT, store)).toBe("unauthorized");
     expect(await store.getVaultId(OTHER)).toBeNull();
+  });
+
+  it("requires the existing vault token before binding a legacy vault", async () => {
+    const store = memoryOwnerStore();
+    const token = "a".repeat(64);
+    const hash = await hashSyncToken(token);
+    const hashes = new Map([[VAULT, hash]]);
+    const claim = {
+      tokenHashFor: async (vaultId: string) => hashes.get(vaultId) ?? null,
+      vaultToken: null as string | null,
+    };
+    expect(await resolveOwnedVault(USER, VAULT, store, claim)).toBe("unauthorized");
+    expect(await store.getVaultId(USER)).toBeNull();
+    claim.vaultToken = "b".repeat(64);
+    expect(await resolveOwnedVault(USER, VAULT, store, claim)).toBe("unauthorized");
+    claim.vaultToken = token;
+    expect(await resolveOwnedVault(USER, VAULT, store, claim)).toEqual({ vaultId: VAULT });
   });
 });

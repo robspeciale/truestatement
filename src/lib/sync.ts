@@ -7,12 +7,14 @@ export interface SyncResult {
 
 export interface SyncAuth {
   accessToken: string;
+  vaultToken?: string;
 }
 
 function authHeaders(auth: SyncAuth): HeadersInit {
   return {
     "Content-Type": "application/json",
     Authorization: `Bearer ${auth.accessToken}`,
+    ...(auth.vaultToken ? { "x-vault-token": auth.vaultToken } : {}),
   };
 }
 

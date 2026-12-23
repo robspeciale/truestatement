@@ -115,6 +115,35 @@ describe("/api/sync handler", () => {
     expect(calls.some((url) => url.includes("/object/sign"))).toBe(false);
   });
 
+  it("does not bind a legacy vault without the vault token", async () => {
+    const owners = memoryOwnerStore();
+    const store = memoryTokenStore(new Map([[VAULT, await hashSyncToken(TOKEN)]]));
+    const fetchFn: typeof fetch = async () =>
+      new Response(JSON.stringify({ url: "/storage/v1/object/upload/ok" }), { status: 200 });
+    const denied = await handleSync(
+      request("http://local/api/sync", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "upload-url", vaultId: VAULT, size: 12 }),
+      }),
+      { cfg: CFG, session: memorySession(USER), owners, store, fetchFn },
+    );
+    expect(denied.status).toBe(401);
+    expect(await owners.getVaultId(USER)).toBeNull();
+
+    const allowed = await handleSync(
+      request("http://local/api/sync", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        vaultToken: TOKEN,
+        body: JSON.stringify({ action: "upload-url", vaultId: VAULT, size: 12 }),
+      }),
+      { cfg: CFG, session: memorySession(USER), owners, store, fetchFn },
+    );
+    expect(allowed.status).toBe(200);
+    expect(await owners.getVaultId(USER)).toBe(VAULT);
+  });
+
   it("binds the vault on first authenticated upload", async () => {
     const owners = memoryOwnerStore();
     const fetchFn: typeof fetch = async (input) => {
@@ -129,7 +158,7 @@ describe("/api/sync handler", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ action: "upload-url", vaultId: VAULT, size: 12 }),
       }),
-      { cfg: CFG, session: memorySession(USER), owners, fetchFn },
+      { cfg: CFG, session: memorySession(USER), owners, store: memoryTokenStore(), fetchFn },
     );
     expect(res.status).toBe(200);
     expect(await owners.getVaultId(USER)).toBe(VAULT);
@@ -141,7 +170,7 @@ describe("/api/sync handler", () => {
       new Response(JSON.stringify({ signedURL: "/object/sign/ok" }), { status: 200 });
     const res = await handleSync(
       request(`http://local/api/sync?vaultId=${VAULT}`),
-      { cfg: CFG, session: memorySession(OTHER_USER), owners, fetchFn },
+      { cfg: CFG, session: memorySession(OTHER_USER), owners, store: memoryTokenStore(), fetchFn },
     );
     expect(res.status).toBe(401);
     expect(await owners.getVaultId(OTHER_USER)).toBeNull();
