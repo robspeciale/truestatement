@@ -6,7 +6,9 @@ describe("/api/stamp", () => {
   beforeEach(() => {
     resetRateLimits();
     delete process.env.SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_SECRET_KEY;
   });
 
   it("returns 400 for invalid JSON", async () => {

@@ -8,7 +8,7 @@ This is open source software for keeping your own notes. It is not a court filin
 
 ## Features (v1)
 
-- Passphrase lock. The passphrase derives an AES-GCM key with PBKDF2 (Web Crypto). Everything is encrypted in IndexedDB.
+- Passphrase lock. The passphrase derives an AES-GCM key with PBKDF2 (Web Crypto). Everything is encrypted in IndexedDB. Optional email/password sign-in (Supabase Auth) is a separate account password so you can open the same encrypted copy on another phone without copying a Vault ID. Resetting the account password cannot decrypt sealed records.
 - Entries: what happened, category, optional child, people, time, optional place, incident flag, optional import mark.
 - Backdated entries (event time more than about 15 minutes before seal time) require an on-screen attestation and typed name or initials. That attestation is hashed with the entry.
 - Optional attachments: audio, spreadsheets, images, documents, and PDFs. Each file is SHA-256 hashed, encrypted in 1 MB chunks, and listed in the seal.
@@ -54,8 +54,11 @@ Names only; never commit values. See `.env.example`.
 | --- | --- |
 | `RFC3161_TSA_URL` | Optional public RFC 3161 timestamp authority (for example `https://freetsa.org/tsr`) |
 | `OTS_CALENDAR_URLS` | Optional comma-separated OpenTimestamps calendars; defaults to the public calendars |
-| `SUPABASE_URL` | Optional. Free Supabase project URL for encrypted online copy |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only. Used by `/api/sync` to store ciphertext |
+| `NEXT_PUBLIC_SUPABASE_URL` | Optional. Public Supabase project URL (browser). Same value as `SUPABASE_URL`. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Optional. Browser publishable key (`sb_publishable_...`). Never a secret. |
+| `SUPABASE_URL` | Optional. Server project URL for encrypted online copy |
+| `SUPABASE_SECRET_KEY` | Server-only secret (`sb_secret_...`). Used by `/api/sync`. Never `NEXT_PUBLIC_`. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only legacy alias for the secret key |
 
 The Next.js server never sees plaintext entries or files. Sync is optional.
 
@@ -64,11 +67,12 @@ The Next.js server never sees plaintext entries or files. Sync is optional.
 Do not create a cloud project until you want sync.
 
 1. Create a free [Supabase](https://supabase.com) project.
-2. Run `supabase/schema.sql` in the SQL editor (creates `vault_snapshots`, `vault_auth`, and a private `vault-backups` bucket limited to 32 MB JSON).
-3. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in Vercel (or `.env.local`).
-4. In the app, You → enable sync → Sync now.
+2. Run `supabase/schema.sql` in the SQL editor (or `supabase/migrations/20251223_vault_owners.sql` on an existing project). This creates `vault_owners`, adds `user_id` columns, and RLS policies.
+3. In Auth settings, enable email/password. Add redirect URLs: `https://your-domain/auth/callback`, `/auth/confirm`, and `/auth/update-password` (plus `http://localhost:3000/...` for local).
+4. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) in Vercel (or `.env.local`).
+5. In the app, You → create an account (or sign in) → enable the encrypted online copy → Sync now. On a new phone, sign in, then enter the **vault passphrase** to open the copy.
 
-Until those env vars exist, `/api/sync` returns 501 and the app stays local-only.
+Until those env vars exist, `/api/sync` returns 501 and the app stays local-only. When they exist, `/api/sync` requires a signed-in Supabase session and fails closed (401) without one.
 
 `/api/sync` and `/api/stamp` apply an in-memory per-IP rate limit (30 requests / 15 minutes). It is best effort: it lives in that server process only, resets on deploy, and is not shared across instances.
 

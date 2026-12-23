@@ -32,6 +32,7 @@ export interface VaultContextValue {
   exportBackup: (passphrase: string) => Promise<Blob>;
   restoreBackup: (passphrase: string, file: File, replace?: boolean) => Promise<void>;
   syncNow: (passphrase: string) => Promise<string>;
+  restoreFromCloud: (passphrase: string) => Promise<void>;
   retryTimestamp: (entryHash: string) => Promise<void>;
 }
 

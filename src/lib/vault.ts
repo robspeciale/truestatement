@@ -230,6 +230,34 @@ export async function restoreSnapshot(
   }
 }
 
+/** New device: decrypt a cloud copy with the vault passphrase and create local meta. */
+export async function openVaultFromBackup(passphrase: string, file: BackupFile): Promise<OpenVault> {
+  const { snapshot } = await inspectBackup(passphrase, file, []);
+  const salt = randomBytes(16);
+  const { key, syncToken } = await deriveVaultSecrets(passphrase, salt, KDF_ITERATIONS);
+  const verifier = await makeVerifier(key, snapshot.vaultId);
+  const meta: VaultMeta = {
+    vaultId: snapshot.vaultId,
+    saltBase64: bytesToBase64(salt),
+    iterations: KDF_ITERATIONS,
+    verifierIvBase64: verifier.ivBase64,
+    verifierCtBase64: verifier.ciphertextBase64,
+    createdAt: new Date().toISOString(),
+    aadBound: true,
+  };
+  await restoreSnapshot(key, meta, snapshot);
+  const open: OpenVault = {
+    key,
+    syncToken,
+    meta,
+    entries: snapshot.entries,
+    children: snapshot.children,
+    draft: null,
+    settings: snapshot.settings,
+  };
+  return open;
+}
+
 export async function restoreFromBackup(
   open: OpenVault,
   passphrase: string,

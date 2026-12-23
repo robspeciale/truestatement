@@ -2,7 +2,7 @@ import { bytesToBase64, hexToBytes } from "@/lib/bytes";
 import { wrapOtsProof } from "@/lib/ots";
 import { clientIp, rateLimitAllow } from "@/lib/rate-limit";
 import { buildTimeStampQuery } from "@/lib/rfc3161";
-import { fetchTimeout, genericErrorResponse, parseVaultIdParam, readVaultToken } from "@/lib/sync-auth";
+import { fetchTimeout, genericErrorResponse } from "@/lib/sync-auth";
 import { calendarUrls } from "@/lib/timestamps";
 
 export const runtime = "nodejs";
@@ -29,23 +29,6 @@ export async function POST(request: Request) {
   const hash = body.hash?.trim().toLowerCase();
   if (!hash || !/^[0-9a-f]{64}$/.test(hash)) {
     return genericErrorResponse(400);
-  }
-
-  const vaultId = parseVaultIdParam(body.vaultId ?? null);
-  const token = readVaultToken(request);
-  if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    if (!vaultId || !token) {
-      return genericErrorResponse(401);
-    }
-    const { authorizeVaultToken } = await import("@/lib/sync-auth");
-    const { supabaseConfig, supabaseTokenStore } = await import("@/app/api/sync/handler");
-    const cfg = supabaseConfig();
-    if (cfg) {
-      const auth = await authorizeVaultToken(vaultId, token, supabaseTokenStore(cfg));
-      if (auth !== "ok") {
-        return genericErrorResponse(401);
-      }
-    }
   }
 
   try {

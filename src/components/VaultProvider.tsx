@@ -8,12 +8,21 @@ import { buildVerificationExport } from "@/lib/export-json";
 import { buildRecordPdf } from "@/lib/pdf";
 import { RestoreError } from "@/lib/restore";
 import { safePreviewType } from "@/lib/safe-mime";
-import { rotateSyncToken, uploadSnapshot } from "@/lib/sync";
+import { SIGN_IN_TO_SYNC, NO_CLOUD_COPY } from "@/lib/auth-messages";
+import { rotateSyncToken, downloadSnapshot, uploadSnapshot } from "@/lib/sync";
 import { stampHash } from "@/lib/timestamps";
 import type { Attestation, Child, Draft, IntegrityReport, SealedEntry, Settings, VaultMeta } from "@/lib/types";
 import { emptyDraft } from "@/lib/draft";
 import { createMutationQueue } from "@/lib/queue";
-import { createVault, exportEncryptedBackup, restoreFromBackup, unlockVault, type OpenVault } from "@/lib/vault";
+import {
+  createVault,
+  exportEncryptedBackup,
+  openVaultFromBackup,
+  restoreFromBackup,
+  unlockVault,
+  type OpenVault,
+} from "@/lib/vault";
+import { useAuth } from "./AuthContext";
 import { VaultContext, type VaultContextValue, type VaultStatus } from "./VaultContext";
 
 const emptySettings: Settings = {
@@ -26,6 +35,7 @@ const emptySettings: Settings = {
 const IDLE_LOCK_MS = 5 * 60 * 1000;
 
 export function VaultProvider({ children }: { children: React.ReactNode }) {
+  const auth = useAuth();
   const open = useRef<OpenVault | null>(null);
   const urls = useRef<Record<string, string>>({});
   const enqueue = useRef(createMutationQueue()).current;
@@ -62,8 +72,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try {
       const vault = await unlockVault(passphrase);
-      if (vault.replacedSyncToken && vault.replacedSyncToken !== vault.syncToken) {
-        await rotateSyncToken(vault.meta.vaultId, vault.replacedSyncToken, vault.syncToken);
+      if (vault.replacedSyncToken && vault.replacedSyncToken !== vault.syncToken && auth.accessToken) {
+        await rotateSyncToken(vault.meta.vaultId, vault.replacedSyncToken, vault.syncToken, {
+          accessToken: auth.accessToken,
+        });
       }
       publish(vault);
       setStatus("unlocked");
@@ -71,7 +83,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       setError(err instanceof Error ? err.message : "Could not unlock");
       throw err;
     }
-  }, [publish]);
+  }, [auth.accessToken, publish]);
 
   const lock = useCallback(() => {
     open.current = null;
@@ -193,8 +205,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       setEntries(next);
       setDraft(null);
       stampHash(sealed.hash, vault.settings.timestampPref, {
-        vaultId: vault.meta.vaultId,
-        syncToken: vault.syncToken,
+        accessToken: auth.accessToken,
       })
         .then((timestamp) =>
           enqueue(async () => {
@@ -211,7 +222,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         .catch(() => undefined);
       return sealed;
     });
-  }, [enqueue]);
+  }, [auth.accessToken, enqueue]);
 
   const addChild = useCallback(async (name: string, bornOn?: string) => {
     const vault = open.current;
@@ -324,8 +335,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       const vault = open.current;
       if (!vault) return;
       const timestamp = await stampHash(entryHash, vault.settings.timestampPref, {
-        vaultId: vault.meta.vaultId,
-        syncToken: vault.syncToken,
+        accessToken: auth.accessToken,
       });
       const updated = vault.entries.map((entry) =>
         entry.hash === entryHash ? { ...entry, timestamp } : entry,
@@ -334,7 +344,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       vault.entries = updated;
       setEntries(updated);
     });
-  }, [enqueue]);
+  }, [auth.accessToken, enqueue]);
 
   const exportBackup = useCallback(async (passphrase: string) => {
     const vault = open.current;
@@ -351,27 +361,45 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       }
       const parsed = JSON.parse(await file.text()) as import("@/lib/types").BackupFile;
       const reopened = await restoreFromBackup(vault, passphrase, parsed, replace ? "replace" : "apply");
-      if (reopened.replacedSyncToken && reopened.replacedSyncToken !== reopened.syncToken) {
-        await rotateSyncToken(reopened.meta.vaultId, reopened.replacedSyncToken, reopened.syncToken);
+      if (reopened.replacedSyncToken && reopened.replacedSyncToken !== reopened.syncToken && auth.accessToken) {
+        await rotateSyncToken(reopened.meta.vaultId, reopened.replacedSyncToken, reopened.syncToken, {
+          accessToken: auth.accessToken,
+        });
       }
       publish(reopened);
       setStatus("unlocked");
     });
-  }, [enqueue, publish]);
+  }, [auth.accessToken, enqueue, publish]);
 
   const syncNow = useCallback(async (passphrase: string) => {
     const vault = open.current;
     if (!vault) throw new Error("Locked");
+    if (!auth.accessToken) {
+      return SIGN_IN_TO_SYNC;
+    }
     const backup = await exportEncryptedBackup(vault, passphrase);
-    const result = await uploadSnapshot(backup, vault.syncToken);
+    const result = await uploadSnapshot(backup, { accessToken: auth.accessToken });
     if (result.ok) {
-      const next = { ...vault.settings, lastSyncAt: new Date().toISOString() };
+      const next = { ...vault.settings, lastSyncAt: new Date().toISOString(), syncEnabled: true };
       await saveSettings(vault.key, vault.meta.vaultId, next);
       vault.settings = next;
       setSettings(next);
     }
     return result.message;
-  }, []);
+  }, [auth.accessToken]);
+
+  const restoreFromCloud = useCallback(async (passphrase: string) => {
+    if (!auth.accessToken) {
+      throw new Error(SIGN_IN_TO_SYNC);
+    }
+    const backup = await downloadSnapshot({ accessToken: auth.accessToken });
+    if (!backup) {
+      throw new Error(NO_CLOUD_COPY);
+    }
+    const vault = await openVaultFromBackup(passphrase, backup);
+    publish(vault);
+    setStatus("unlocked");
+  }, [auth.accessToken, publish]);
 
   const value = useMemo<VaultContextValue>(
     () => ({
@@ -400,6 +428,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       exportBackup,
       restoreBackup,
       syncNow,
+      restoreFromCloud,
       retryTimestamp,
     }),
     [
@@ -428,6 +457,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       exportBackup,
       restoreBackup,
       syncNow,
+      restoreFromCloud,
       retryTimestamp,
     ],
   );

@@ -1,6 +1,10 @@
 import { clientIp, rateLimitAllow } from "@/lib/rate-limit";
+import { serverSupabaseConfig } from "@/lib/supabase/env";
 import {
-  authorizeVaultToken,
+  supabaseSessionVerifier,
+  type SessionVerifier,
+} from "@/lib/session";
+import {
   fetchTimeout,
   genericErrorResponse,
   MAX_SYNC_BYTES,
@@ -14,6 +18,11 @@ import {
   withinSizeCap,
 } from "@/lib/sync-auth";
 import { timingSafeEqual } from "@/lib/timing";
+import {
+  resolveOwnedVault,
+  supabaseOwnerStore,
+  type OwnerStore,
+} from "@/lib/vault-owner";
 
 const BUCKET = "vault-backups";
 
@@ -23,12 +32,11 @@ export interface SyncConfig {
 }
 
 export function supabaseConfig(): SyncConfig | null {
-  const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
+  const cfg = serverSupabaseConfig();
+  if (!cfg) {
     return null;
   }
-  return { url, key };
+  return { url: cfg.url, key: cfg.secretKey };
 }
 
 function restHeaders(key: string, extra?: Record<string, string>) {
@@ -100,6 +108,8 @@ export async function handleSync(
   deps: {
     cfg: SyncConfig | null;
     store?: TokenStore;
+    owners?: OwnerStore;
+    session?: SessionVerifier;
     fetchFn?: typeof fetch;
   } = { cfg: supabaseConfig() },
 ): Promise<Response> {
@@ -112,24 +122,26 @@ export async function handleSync(
     return genericErrorResponse(501);
   }
   const fetchFn = deps.fetchFn ?? fetch;
+  const session =
+    deps.session ?? supabaseSessionVerifier({ url: cfg.url, apikey: cfg.key }, fetchFn);
+  const userId = await session.getUserId(request);
+  if (!userId) {
+    return genericErrorResponse(401);
+  }
   const store = deps.store ?? supabaseTokenStore(cfg, fetchFn);
+  const owners = deps.owners ?? supabaseOwnerStore({ url: cfg.url, secretKey: cfg.key }, fetchFn);
 
   try {
     if (request.method === "GET") {
-      return await handleGet(request, cfg, store, fetchFn);
+      return await handleGet(request, cfg, owners, userId, fetchFn);
     }
     if (request.method === "POST") {
-      return await handlePost(request, cfg, store, fetchFn);
+      return await handlePost(request, cfg, store, owners, userId, fetchFn);
     }
     return genericErrorResponse(405);
   } catch {
     return genericErrorResponse(500);
   }
-}
-
-async function authorize(request: Request, vaultId: string, store: TokenStore) {
-  const token = readVaultToken(request);
-  return authorizeVaultToken(vaultId, token, store);
 }
 
 function signedUrlPayload(data: { signedURL?: string; signedUrl?: string }, cfg: SyncConfig): string | null {
@@ -140,20 +152,36 @@ function signedUrlPayload(data: { signedURL?: string; signedUrl?: string }, cfg:
   return signed.startsWith("http") ? signed : `${cfg.url}/storage/v1${signed}`;
 }
 
+async function ownedVault(userId: string, presented: string | null, owners: OwnerStore) {
+  return resolveOwnedVault(userId, presented, owners);
+}
+
+function presentedVaultId(raw: string | null): string | null | "invalid" {
+  if (raw == null || raw === "") {
+    return null;
+  }
+  return parseVaultIdParam(raw) ?? "invalid";
+}
+
 async function handleGet(
   request: Request,
   cfg: SyncConfig,
-  store: TokenStore,
+  owners: OwnerStore,
+  userId: string,
   fetchFn: typeof fetch,
 ): Promise<Response> {
-  const vaultId = parseVaultIdParam(new URL(request.url).searchParams.get("vaultId"));
-  if (!vaultId) {
+  const presented = presentedVaultId(new URL(request.url).searchParams.get("vaultId"));
+  if (presented === "invalid") {
     return genericErrorResponse(400);
   }
-  if ((await authorize(request, vaultId, store)) !== "ok") {
+  const resolved = await ownedVault(userId, presented, owners);
+  if (resolved === "unauthorized") {
     return genericErrorResponse(401);
   }
-  const path = objectUrlPath(vaultId);
+  if (resolved === "unbound") {
+    return genericErrorResponse(404);
+  }
+  const path = objectUrlPath(resolved.vaultId);
   const sign = await fetchFn(`${cfg.url}/storage/v1/object/sign/${BUCKET}/${path}`, {
     method: "POST",
     headers: restHeaders(cfg.key),
@@ -171,13 +199,15 @@ async function handleGet(
   if (!downloadUrl) {
     return genericErrorResponse(502);
   }
-  return Response.json({ downloadUrl });
+  return Response.json({ downloadUrl, vaultId: resolved.vaultId });
 }
 
 async function handlePost(
   request: Request,
   cfg: SyncConfig,
   store: TokenStore,
+  owners: OwnerStore,
+  userId: string,
   fetchFn: typeof fetch,
 ): Promise<Response> {
   let body: { action?: string; vaultId?: string; size?: number; token?: string };
@@ -186,23 +216,28 @@ async function handlePost(
   } catch {
     return genericErrorResponse(400);
   }
-  const vaultId = parseVaultIdParam(body.vaultId ?? null);
-  if (!vaultId) {
+  const presented = presentedVaultId(body.vaultId ?? null);
+  if (presented === "invalid") {
     return genericErrorResponse(400);
   }
+  const resolved = await ownedVault(userId, presented, owners);
+  if (resolved === "unauthorized") {
+    return genericErrorResponse(401);
+  }
+  if (resolved === "unbound") {
+    return genericErrorResponse(400);
+  }
+  const vaultId = resolved.vaultId;
+  const path = objectUrlPath(vaultId);
 
   if (body.action === "rotate-token") {
     const result = await rotateVaultToken(vaultId, readVaultToken(request), body.token ?? null, store);
     if (result !== "ok") {
       return genericErrorResponse(401);
     }
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, vaultId });
   }
 
-  if ((await authorize(request, vaultId, store)) !== "ok") {
-    return genericErrorResponse(401);
-  }
-  const path = objectUrlPath(vaultId);
   if (body.action === "upload-url") {
     if (!withinSizeCap(body.size ?? MAX_SYNC_BYTES + 1)) {
       return genericErrorResponse(413);
@@ -221,7 +256,7 @@ async function handlePost(
       return genericErrorResponse(502);
     }
     const uploadUrl = data.url.startsWith("http") ? data.url : `${cfg.url}/storage/v1${data.url}`;
-    return Response.json({ uploadUrl, token: data.token });
+    return Response.json({ uploadUrl, token: data.token, vaultId });
   }
   if (body.action === "commit") {
     await fetchFn(`${cfg.url}/rest/v1/vault_snapshots`, {
@@ -231,10 +266,11 @@ async function handlePost(
         vault_id: vaultId,
         storage_path: path,
         updated_at: new Date().toISOString(),
+        user_id: userId,
       }),
       signal: fetchTimeout(),
     });
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, vaultId });
   }
   return genericErrorResponse(400);
 }

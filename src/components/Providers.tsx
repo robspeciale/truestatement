@@ -1,14 +1,20 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { AppShell } from "./AppShell";
+import { AuthProvider } from "./AuthProvider";
 import { LockScreen } from "./LockScreen";
+import { RecoveryScreen } from "./RecoveryScreen";
 import { RegisterSW } from "./RegisterSW";
 import { ThemeProvider } from "./ThemeProvider";
 import { VaultProvider } from "./VaultProvider";
+import { useAuth } from "./AuthContext";
 import { useVault } from "./VaultContext";
 
 function Gate({ children }: { children: React.ReactNode }) {
   const { status, settings } = useVault();
+  const auth = useAuth();
+  const pathname = usePathname();
   const appearance = status === "unlocked" ? settings.appearance : undefined;
   if (status === "loading") {
     return (
@@ -16,6 +22,16 @@ function Gate({ children }: { children: React.ReactNode }) {
         <main className="p-6 text-ink-2">Loading…</main>
       </ThemeProvider>
     );
+  }
+  if (auth.status === "recovery" || pathname.startsWith("/auth/update-password")) {
+    return (
+      <ThemeProvider appearance={appearance}>
+        <RecoveryScreen />
+      </ThemeProvider>
+    );
+  }
+  if (pathname.startsWith("/auth/error")) {
+    return <ThemeProvider appearance={appearance}>{children}</ThemeProvider>;
   }
   if (status === "setup" || status === "locked") {
     return (
@@ -33,9 +49,11 @@ function Gate({ children }: { children: React.ReactNode }) {
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <VaultProvider>
-      <RegisterSW />
-      <Gate>{children}</Gate>
-    </VaultProvider>
+    <AuthProvider>
+      <VaultProvider>
+        <RegisterSW />
+        <Gate>{children}</Gate>
+      </VaultProvider>
+    </AuthProvider>
   );
 }

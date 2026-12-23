@@ -1,14 +1,14 @@
 function supabaseConnectSrc(): string {
   const extras = ["https://*.supabase.co"];
-  try {
-    const url = process.env.SUPABASE_URL;
-    if (url) {
-      extras.unshift(new URL(url).origin);
+  for (const raw of [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_URL]) {
+    if (!raw) continue;
+    try {
+      extras.unshift(new URL(raw).origin);
+    } catch {
+      /* ignore invalid env */
     }
-  } catch {
-    /* ignore invalid env */
   }
-  return ["'self'", ...extras].join(" ");
+  return ["'self'", ...new Set(extras)].join(" ");
 }
 
 /**
@@ -25,6 +25,7 @@ export function contentSecurityPolicy(opts: { nonce: string; isDev?: boolean }):
   ]
     .filter(Boolean)
     .join(" ");
+  const connect = opts.isDev ? `${supabaseConnectSrc()} ws: wss:` : supabaseConnectSrc();
   return [
     "default-src 'self'",
     `script-src ${script}`,
@@ -37,7 +38,7 @@ export function contentSecurityPolicy(opts: { nonce: string; isDev?: boolean }):
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    `connect-src ${supabaseConnectSrc()}`,
+    `connect-src ${connect}`,
   ].join("; ");
 }
 

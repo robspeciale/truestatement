@@ -7,7 +7,7 @@ TrueStatement is a private, single-user parenting record app (a phone-friendly P
 - Install: `pnpm install`
 - Dev server: `pnpm dev`
 - Build: `pnpm build` (start with `pnpm start`)
-- Env vars needed (names only): `RFC3161_TSA_URL`, `OTS_CALENDAR_URLS`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`; source: Vercel env / local `.env.local` (never committed). See `.env.example`. All are optional; the app runs fully offline without them.
+- Env vars needed (names only): `RFC3161_TSA_URL`, `OTS_CALENDAR_URLS`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`; source: Vercel env / local `.env.local` (never committed). See `.env.example`. All are optional; the app runs fully offline without them. Never put `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` in `NEXT_PUBLIC_` vars.
 
 ## Code style
 - TypeScript strict. Formatter and linter: ESLint (`eslint-config-next`). Run `pnpm lint`.
@@ -42,3 +42,13 @@ TrueStatement is a private, single-user parenting record app (a phone-friendly P
 ## Gotchas
 - 2026-11-28: Inspired by documented.co. Never copy its name, logo, or wording.
 - UI polish is a follow-up. Tokens live in `src/app/globals.css`; keep logic out of presentational components.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

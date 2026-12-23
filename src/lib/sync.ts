@@ -5,22 +5,30 @@ export interface SyncResult {
   message: string;
 }
 
-function authHeaders(syncToken: string): HeadersInit {
+export interface SyncAuth {
+  accessToken: string;
+}
+
+function authHeaders(auth: SyncAuth): HeadersInit {
   return {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${syncToken}`,
+    Authorization: `Bearer ${auth.accessToken}`,
   };
 }
 
-export async function uploadSnapshot(backup: BackupFile, syncToken: string): Promise<SyncResult> {
+export async function uploadSnapshot(backup: BackupFile, auth: SyncAuth): Promise<SyncResult> {
   const body = new Blob([JSON.stringify(backup)], { type: "application/json" });
   const init = await fetch("/api/sync", {
     method: "POST",
-    headers: authHeaders(syncToken),
+    credentials: "include",
+    headers: authHeaders(auth),
     body: JSON.stringify({ action: "upload-url", vaultId: backup.vaultId, size: body.size }),
   });
   if (init.status === 501) {
     return { ok: false, message: "Online copy is not configured on this server." };
+  }
+  if (init.status === 401) {
+    return { ok: false, message: "Sign in to save an encrypted copy on other devices." };
   }
   if (!init.ok) {
     return { ok: false, message: "Could not start sync." };
@@ -39,7 +47,8 @@ export async function uploadSnapshot(backup: BackupFile, syncToken: string): Pro
   }
   const commit = await fetch("/api/sync", {
     method: "POST",
-    headers: authHeaders(syncToken),
+    credentials: "include",
+    headers: authHeaders(auth),
     body: JSON.stringify({
       action: "commit",
       vaultId: backup.vaultId,
@@ -56,12 +65,15 @@ export async function rotateSyncToken(
   vaultId: string,
   previousToken: string,
   nextToken: string,
+  auth: SyncAuth,
 ): Promise<boolean> {
   const response = await fetch("/api/sync", {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${previousToken}`,
+      Authorization: `Bearer ${auth.accessToken}`,
+      "x-vault-token": previousToken,
     },
     body: JSON.stringify({ action: "rotate-token", vaultId, token: nextToken }),
   });
@@ -71,9 +83,11 @@ export async function rotateSyncToken(
   return response.ok;
 }
 
-export async function downloadSnapshot(vaultId: string, syncToken: string): Promise<BackupFile | null> {
-  const response = await fetch(`/api/sync?vaultId=${encodeURIComponent(vaultId)}`, {
-    headers: { Authorization: `Bearer ${syncToken}` },
+export async function downloadSnapshot(auth: SyncAuth, vaultId?: string): Promise<BackupFile | null> {
+  const query = vaultId ? `?vaultId=${encodeURIComponent(vaultId)}` : "";
+  const response = await fetch(`/api/sync${query}`, {
+    credentials: "include",
+    headers: { Authorization: `Bearer ${auth.accessToken}` },
   });
   if (response.status === 404 || response.status === 501) {
     return null;
