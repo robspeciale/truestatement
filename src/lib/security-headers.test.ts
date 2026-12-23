@@ -11,6 +11,11 @@ describe("security headers", () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("connect-src 'self'");
     expect(csp).toContain("https://*.supabase.co");
+    expect(csp).not.toContain("ws:");
+
+    const dev = contentSecurityPolicy({ nonce: "abc123", isDev: true });
+    expect(dev).toContain("'unsafe-eval'");
+    expect(dev).toContain("ws:");
 
     const keys = Object.fromEntries(STATIC_SECURITY_HEADERS.map((h) => [h.key, h.value]));
     expect(keys["Referrer-Policy"]).toBe("no-referrer");

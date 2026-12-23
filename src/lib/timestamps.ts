@@ -19,18 +19,18 @@ export function calendarUrls(): string[] {
 
 export async function stampViaOpenTimestamps(
   hashHex: string,
-  auth?: { vaultId: string; syncToken: string },
+  auth?: { accessToken?: string | null },
 ): Promise<TimestampProof> {
   const response = await fetch("/api/stamp", {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      ...(auth?.syncToken ? { Authorization: `Bearer ${auth.syncToken}` } : {}),
+      ...(auth?.accessToken ? { Authorization: `Bearer ${auth.accessToken}` } : {}),
     },
     body: JSON.stringify({
       hash: hashHex,
       method: "opentimestamps",
-      vaultId: auth?.vaultId,
     }),
   });
   if (!response.ok) {
@@ -52,18 +52,18 @@ export async function stampViaOpenTimestamps(
 
 export async function stampViaRfc3161(
   hashHex: string,
-  auth?: { vaultId: string; syncToken: string },
+  auth?: { accessToken?: string | null },
 ): Promise<TimestampProof> {
   const response = await fetch("/api/stamp", {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      ...(auth?.syncToken ? { Authorization: `Bearer ${auth.syncToken}` } : {}),
+      ...(auth?.accessToken ? { Authorization: `Bearer ${auth.accessToken}` } : {}),
     },
     body: JSON.stringify({
       hash: hashHex,
       method: "rfc3161",
-      vaultId: auth?.vaultId,
     }),
   });
   if (!response.ok) {
@@ -88,7 +88,7 @@ export async function stampViaRfc3161(
 export async function stampHash(
   hashHex: string,
   preferred: TimestampMethod = "opentimestamps",
-  auth?: { vaultId: string; syncToken: string },
+  auth?: { accessToken?: string | null },
 ): Promise<TimestampProof> {
   try {
     if (preferred === "rfc3161") {

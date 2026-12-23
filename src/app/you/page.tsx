@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Disclaimer } from "@/components/Disclaimer";
 import { applyAppearance, writeAppearance } from "@/components/ThemeProvider";
+import { AccountPanel } from "@/components/AccountPanel";
 import { useVault } from "@/components/VaultContext";
 import { Button } from "@/components/ts/Button";
 import { IntegrityStatus, type IntegrityState } from "@/components/ts/IntegrityStatus";
@@ -112,6 +113,8 @@ export default function YouPage() {
           />
         </section>
 
+        <AccountPanel />
+
         <section className="rounded-sheet bg-sheet p-5 shadow-sheet">
           <h2 className="text-lg font-semibold text-ink">Sync</h2>
           <Switch
@@ -163,7 +166,10 @@ export default function YouPage() {
             </div>
           )}
           {syncMessage && <p className="mt-2 text-sm">{syncMessage}</p>}
-          <p className="mt-2 text-sm text-ink-2">Vault {meta?.vaultId ?? "—"}.</p>
+          <p className="mt-2 text-sm text-ink-2">
+            Sign in above to copy this record to another phone. You still type the vault passphrase to
+            open it. Vault {meta?.vaultId ?? "—"}.
+          </p>
         </section>
 
         <section className="rounded-sheet bg-sheet p-5 shadow-sheet">
