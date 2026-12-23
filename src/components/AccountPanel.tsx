@@ -21,7 +21,7 @@ export function AccountPanel() {
         </div>
       ) : (
         <div className="mt-3">
-          <AccountForms />
+          <AccountForms embedded />
         </div>
       )}
     </section>

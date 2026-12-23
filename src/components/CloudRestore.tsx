@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { NO_CLOUD_COPY, VAULT_PASSPHRASE_HINT } from "@/lib/auth-messages";
+import { CLOUD_RESTORE_FAILED } from "@/lib/auth-messages";
 import { Button } from "./ts/Button";
 import { TextInput } from "./ts/Field";
 import { useAuth } from "./AuthContext";
@@ -28,17 +28,15 @@ export function CloudRestore() {
     setBusy(true);
     try {
       await restoreFromCloud(passphrase);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : NO_CLOUD_COPY);
+    } catch {
+      setError(CLOUD_RESTORE_FAILED);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form onSubmit={(e) => void onSubmit(e)} className="mt-6 flex flex-col gap-3 border-t border-rule pt-6">
-      <h2 className="text-lg font-semibold text-ink">Open the copy on this phone</h2>
-      <p className="text-sm text-ink-2">{VAULT_PASSPHRASE_HINT}</p>
+    <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-3" data-testid="cloud-restore-form">
       <TextInput
         label="Vault passphrase"
         type="password"

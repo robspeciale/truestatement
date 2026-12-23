@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import type { PublicSupabaseConfig } from "@/lib/supabase/env";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
 import { AUTH_FAILED, AUTH_UNAVAILABLE } from "@/lib/auth-messages";
+import { loadPublicConfig, type PublicConfigResult } from "@/lib/public-config";
+import { signOutAndClear } from "@/lib/sign-out";
 import { AuthContext, type AuthContextValue, type AuthStatus, type AuthUser } from "./AuthContext";
 
 function userFrom(session: Session | null): AuthUser | null {
@@ -30,6 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [client, setClient] = useState<SupabaseClient | null>(null);
+  const configLoad = useRef(0);
 
   const applySession = useCallback((session: Session | null, recovery: boolean) => {
     const next = userFrom(session);
@@ -42,34 +45,77 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setStatus(recovery || onRecoveryPath() ? "recovery" : "signed-in");
   }, []);
 
+  const applyConfigResult = useCallback(
+    async (result: PublicConfigResult, loadId: number) => {
+      if (loadId !== configLoad.current) {
+        return;
+      }
+      if (result.kind === "unconfigured") {
+        setConfig(null);
+        setClient(null);
+        setStatus("unavailable");
+        return;
+      }
+      if (result.kind === "error") {
+        setConfig(null);
+        setClient(null);
+        setStatus("config-error");
+        return;
+      }
+      const supabase = createBrowserSupabase(result.supabase);
+      const { data } = await supabase.auth.getSession();
+      if (loadId !== configLoad.current) {
+        return;
+      }
+      setConfig(result.supabase);
+      setClient(supabase);
+      applySession(data.session, false);
+    },
+    [applySession],
+  );
+
   useEffect(() => {
     let cancelled = false;
+    const loadId = ++configLoad.current;
     void (async () => {
-      try {
-        const response = await fetch("/api/public-config");
-        const body = (await response.json()) as { supabase: PublicSupabaseConfig | null };
-        if (cancelled) return;
-        if (!body.supabase) {
-          setConfig(null);
-          setStatus("unavailable");
-          return;
-        }
-        setConfig(body.supabase);
-        const supabase = createBrowserSupabase(body.supabase);
-        setClient(supabase);
-        const { data } = await supabase.auth.getSession();
-        if (cancelled) return;
-        applySession(data.session, false);
-      } catch {
-        if (!cancelled) {
-          setStatus("unavailable");
-        }
+      const result = await loadPublicConfig();
+      if (cancelled) {
+        return;
       }
+      await applyConfigResult(result, loadId);
     })();
     return () => {
       cancelled = true;
     };
-  }, [applySession]);
+  }, [applyConfigResult]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (status !== "config-error") {
+        return;
+      }
+      setStatus("loading");
+      const loadId = ++configLoad.current;
+      void loadPublicConfig().then((result) => applyConfigResult(result, loadId));
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [applyConfigResult, status]);
+
+  const retryConfig = useCallback(() => {
+    setStatus("loading");
+    setError(null);
+    const loadId = ++configLoad.current;
+    void loadPublicConfig().then((result) => applyConfigResult(result, loadId));
+  }, [applyConfigResult]);
+
+  const continueOffline = useCallback(() => {
+    setConfig(null);
+    setClient(null);
+    setUser(null);
+    setAccessToken(null);
+    setStatus("unavailable");
+  }, []);
 
   useEffect(() => {
     if (!client) return;
@@ -125,8 +171,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     if (!client) return;
     setError(null);
-    await client.auth.signOut({ scope: "local" });
-    applySession(null, false);
+    try {
+      await signOutAndClear(
+        () => client.auth.signOut({ scope: "local" }),
+        () => applySession(null, false),
+      );
+    } catch {
+      // Local session is already cleared in finally.
+    }
   }, [applySession, client]);
 
   const resetPassword = useCallback<AuthContextValue["resetPassword"]>(
@@ -170,8 +222,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signOut,
       resetPassword,
       updatePassword,
+      retryConfig,
+      continueOffline,
     }),
-    [status, config, user, accessToken, error, signUp, signIn, signOut, resetPassword, updatePassword],
+    [
+      status,
+      config,
+      user,
+      accessToken,
+      error,
+      signUp,
+      signIn,
+      signOut,
+      resetPassword,
+      updatePassword,
+      retryConfig,
+      continueOffline,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -10,12 +10,17 @@ import {
   RESET_SENT,
 } from "@/lib/auth-messages";
 import { Button } from "./ts/Button";
-import { TextInput } from "./ts/Field";
+import { Segmented, TextInput } from "./ts/Field";
 import { useAuth } from "./AuthContext";
 
 type Mode = "signin" | "signup" | "reset";
 
-export function AccountForms({ compact = false }: { compact?: boolean }) {
+const accountModes: { value: "signin" | "signup"; label: string }[] = [
+  { value: "signin", label: "Sign in" },
+  { value: "signup", label: "Create account" },
+];
+
+export function AccountForms({ compact = false, embedded = false }: { compact?: boolean; embedded?: boolean }) {
   const auth = useAuth();
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
@@ -51,12 +56,27 @@ export function AccountForms({ compact = false }: { compact?: boolean }) {
     }
   }
 
+  const heading =
+    mode === "signup" ? "Create account" : mode === "reset" ? "Forgot password" : "Sign in";
+
   return (
-    <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-3">
-      {!compact && (
-        <p className="text-sm text-ink-2">
-          {mode === "reset" ? RESET_PASSWORD_HINT : ACCOUNT_PASSWORD_HINT}
-        </p>
+    <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-3" data-testid="account-forms">
+      {!embedded && <h2 className="text-lg font-semibold text-ink">{heading}</h2>}
+      {mode !== "reset" && (
+        <Segmented
+          label="Account"
+          value={mode}
+          options={accountModes}
+          onChange={(next) => {
+            setMode(next);
+            setMessage(null);
+          }}
+        />
+      )}
+      {mode === "reset" ? (
+        <p className="text-sm text-ink-2">{RESET_PASSWORD_HINT}</p>
+      ) : (
+        !compact && <p className="text-sm text-ink-2">{ACCOUNT_PASSWORD_HINT}</p>
       )}
       <TextInput
         label="Email"
@@ -92,29 +112,21 @@ export function AccountForms({ compact = false }: { compact?: boolean }) {
         {busy ? "Working" : mode === "signup" ? "Create account" : mode === "reset" ? "Send reset link" : "Sign in"}
       </Button>
       <div className="flex flex-col gap-1 text-center text-sm">
-        {mode !== "signin" && (
+        {mode === "reset" ? (
           <button type="button" className="font-semibold text-ink" onClick={() => setMode("signin")}>
-            Sign in
+            Back to sign in
           </button>
-        )}
-        {mode !== "signup" && (
-          <button
-            type="button"
-            className="font-semibold text-ink"
-            data-testid="account-signup"
-            onClick={() => setMode("signup")}
-          >
-            Create an account
-          </button>
-        )}
-        {mode !== "reset" && (
+        ) : (
           <button
             type="button"
             className="font-semibold text-ink"
             data-testid="account-forgot"
-            onClick={() => setMode("reset")}
+            onClick={() => {
+              setMode("reset");
+              setMessage(null);
+            }}
           >
-            Forgot account password?
+            Forgot password
           </button>
         )}
       </div>

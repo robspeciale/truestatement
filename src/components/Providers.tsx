@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { AppShell } from "./AppShell";
+import { AuthLoading } from "./AuthLoading";
 import { AuthProvider } from "./AuthProvider";
 import { LockScreen } from "./LockScreen";
 import { RecoveryScreen } from "./RecoveryScreen";
@@ -12,14 +13,14 @@ import { useAuth } from "./AuthContext";
 import { useVault } from "./VaultContext";
 
 function Gate({ children }: { children: React.ReactNode }) {
-  const { status, settings } = useVault();
+  const { status, settings, error } = useVault();
   const auth = useAuth();
   const pathname = usePathname();
   const appearance = status === "unlocked" ? settings.appearance : undefined;
   if (status === "loading") {
     return (
       <ThemeProvider appearance={appearance}>
-        <main className="p-6 text-ink-2">Loading…</main>
+        <AuthLoading />
       </ThemeProvider>
     );
   }
@@ -42,6 +43,11 @@ function Gate({ children }: { children: React.ReactNode }) {
   }
   return (
     <ThemeProvider appearance={appearance}>
+      {error && (
+        <p role="alert" className="px-gutter pt-3 text-center text-sm text-alert" data-testid="vault-error">
+          {error}
+        </p>
+      )}
       <AppShell>{children}</AppShell>
     </ThemeProvider>
   );

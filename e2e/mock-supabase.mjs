@@ -113,6 +113,13 @@ const server = http.createServer(async (req, res) => {
       }
       const user = { id: crypto.randomUUID(), email, password };
       users.set(email, user);
+      if (email.includes("+confirm@")) {
+        send(res, 200, {
+          user: { id: user.id, email: user.email, aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {} },
+          session: null,
+        });
+        return;
+      }
       send(res, 200, sessionBody(user));
       return;
     }
