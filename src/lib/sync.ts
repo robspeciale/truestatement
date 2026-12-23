@@ -85,6 +85,21 @@ export async function rotateSyncToken(
   return response.ok;
 }
 
+/** True when this signed-in account already has a bound encrypted copy. Does not download it. */
+export async function hasCloudSnapshot(auth: SyncAuth): Promise<boolean> {
+  const response = await fetch("/api/sync", {
+    credentials: "include",
+    headers: { Authorization: `Bearer ${auth.accessToken}` },
+  });
+  if (response.status === 404 || response.status === 501) {
+    return false;
+  }
+  if (!response.ok) {
+    throw new Error("Could not check the encrypted copy.");
+  }
+  return true;
+}
+
 export async function downloadSnapshot(auth: SyncAuth, vaultId?: string): Promise<BackupFile | null> {
   const query = vaultId ? `?vaultId=${encodeURIComponent(vaultId)}` : "";
   const response = await fetch(`/api/sync${query}`, {

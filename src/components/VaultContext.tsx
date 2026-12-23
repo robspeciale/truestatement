@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { CloudCopyStatus } from "@/lib/setup-view";
 import type { IntegrityReport } from "@/lib/types";
 import type { Attestation, Child, Draft, SealedEntry, Settings, VaultMeta } from "@/lib/types";
 
@@ -15,6 +16,7 @@ export interface VaultContextValue {
   draft: Draft | null;
   settings: Settings;
   integrity: IntegrityReport | null;
+  cloudCopy: CloudCopyStatus;
   setup: (passphrase: string, displayName: string) => Promise<void>;
   unlock: (passphrase: string) => Promise<void>;
   lock: () => void;
@@ -33,6 +35,7 @@ export interface VaultContextValue {
   restoreBackup: (passphrase: string, file: File, replace?: boolean) => Promise<void>;
   syncNow: (passphrase: string) => Promise<string>;
   restoreFromCloud: (passphrase: string) => Promise<void>;
+  retryCloudCopy: () => void;
   retryTimestamp: (entryHash: string) => Promise<void>;
 }
 

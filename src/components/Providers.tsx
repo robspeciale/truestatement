@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { AppShell } from "./AppShell";
+import { AuthLoading } from "./AuthLoading";
 import { AuthProvider } from "./AuthProvider";
 import { LockScreen } from "./LockScreen";
 import { RecoveryScreen } from "./RecoveryScreen";
@@ -19,7 +20,7 @@ function Gate({ children }: { children: React.ReactNode }) {
   if (status === "loading") {
     return (
       <ThemeProvider appearance={appearance}>
-        <main className="p-6 text-ink-2">Loading…</main>
+        <AuthLoading />
       </ThemeProvider>
     );
   }

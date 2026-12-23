@@ -8,7 +8,13 @@ const fixture = path.join(__dirname, "fixtures", "note.png");
 
 async function createVault(page: Page) {
   await page.goto("/");
+  await expect(page.getByTestId("account-email")).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: "docs/screenshots/lock.png", fullPage: true });
+  await page.getByRole("radio", { name: "Create account" }).click();
+  await page.getByTestId("account-email").fill(`app-${Date.now()}@example.com`);
+  await page.getByTestId("account-password").fill("account-pass-ok");
+  await page.getByTestId("account-submit").click();
+  await expect(page.getByTestId("setup-name")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("setup-name").fill("Rob");
   await page.getByTestId("passphrase").fill(PASS);
   await page.getByTestId("passphrase-confirm").fill(PASS);

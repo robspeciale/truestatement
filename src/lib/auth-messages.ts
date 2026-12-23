@@ -6,6 +6,15 @@ export const ACCOUNT_PASSWORD_HINT =
 export const VAULT_PASSPHRASE_HINT =
   "Seals this record on the device. If you forget it, the records cannot be recovered.";
 
+export const CREATE_VAULT_LOCAL_HINT =
+  "Create a passphrase to lock this record. If you forget it, the records cannot be recovered.";
+
+export const CREATE_VAULT_SIGNED_IN_HINT =
+  "This vault passphrase encrypts your records on this device. It is separate from your account password. If you forget it, the records cannot be recovered.";
+
+export const SIGNED_OUT_HINT =
+  "Sign in or create an account. The account password is not the passphrase that seals your record.";
+
 export const RESET_PASSWORD_HINT =
   "This resets your sign-in password only. It cannot unlock sealed records. You still need your vault passphrase.";
 
@@ -28,4 +37,6 @@ export const RECOVERY_BODY =
   "This is your account password, not your vault passphrase. Sealed records still need the passphrase you created on this record.";
 
 export const NO_CLOUD_COPY =
-  "No encrypted copy is linked to this account yet. Create a vault on this phone, sign in, then sync.";
+  "No encrypted copy is linked to this account yet. Create a vault on this phone to start one.";
+
+export const CLOUD_COPY_CHECK_FAILED = "Could not check for an encrypted copy. Try again.";

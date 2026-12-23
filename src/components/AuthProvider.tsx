@@ -5,6 +5,7 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import type { PublicSupabaseConfig } from "@/lib/supabase/env";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
 import { AUTH_FAILED, AUTH_UNAVAILABLE } from "@/lib/auth-messages";
+import { signOutAndClear } from "@/lib/sign-out";
 import { AuthContext, type AuthContextValue, type AuthStatus, type AuthUser } from "./AuthContext";
 
 function userFrom(session: Session | null): AuthUser | null {
@@ -125,8 +126,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     if (!client) return;
     setError(null);
-    await client.auth.signOut({ scope: "local" });
-    applySession(null, false);
+    try {
+      await signOutAndClear(
+        () => client.auth.signOut({ scope: "local" }),
+        () => applySession(null, false),
+      );
+    } catch {
+      // Local session is already cleared in finally.
+    }
   }, [applySession, client]);
 
   const resetPassword = useCallback<AuthContextValue["resetPassword"]>(

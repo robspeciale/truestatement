@@ -9,7 +9,8 @@ import { buildRecordPdf } from "@/lib/pdf";
 import { RestoreError } from "@/lib/restore";
 import { safePreviewType } from "@/lib/safe-mime";
 import { SIGN_IN_TO_SYNC, NO_CLOUD_COPY } from "@/lib/auth-messages";
-import { rotateSyncToken, downloadSnapshot, uploadSnapshot } from "@/lib/sync";
+import type { CloudCopyStatus } from "@/lib/setup-view";
+import { rotateSyncToken, downloadSnapshot, hasCloudSnapshot, uploadSnapshot } from "@/lib/sync";
 import { stampHash } from "@/lib/timestamps";
 import type { Attestation, Child, Draft, IntegrityReport, SealedEntry, Settings, VaultMeta } from "@/lib/types";
 import { emptyDraft } from "@/lib/draft";
@@ -47,6 +48,11 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [settings, setSettings] = useState<Settings>(emptySettings);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
+  const [cloudProbe, setCloudProbe] = useState<{
+    token: string;
+    status: Exclude<CloudCopyStatus, "idle">;
+  } | null>(null);
+  const [cloudCopyTick, setCloudCopyTick] = useState(0);
 
   const publish = useCallback((vault: OpenVault) => {
     open.current = vault;
@@ -61,12 +67,65 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     loadMeta().then((found) => setStatus(found ? "locked" : "setup"));
   }, []);
 
+  useEffect(() => {
+    if (status !== "setup" || auth.status !== "signed-in" || !auth.accessToken) {
+      return;
+    }
+    const token = auth.accessToken;
+    let cancelled = false;
+    void hasCloudSnapshot({ accessToken: token })
+      .then((present) => {
+        if (!cancelled) {
+          setCloudProbe({ token, status: present ? "present" : "absent" });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCloudProbe({ token, status: "error" });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [status, auth.status, auth.accessToken, cloudCopyTick]);
+
+  const retryCloudCopy = useCallback(() => {
+    setCloudProbe(null);
+    setCloudCopyTick((n) => n + 1);
+  }, []);
+
+  const cloudCopy: CloudCopyStatus =
+    status === "setup" && auth.status === "signed-in" && auth.accessToken
+      ? cloudProbe && cloudProbe.token === auth.accessToken
+        ? cloudProbe.status
+        : "checking"
+      : "idle";
+
   const setup = useCallback(async (passphrase: string, displayName: string) => {
     setError(null);
     const vault = await createVault(passphrase, displayName);
+    if (auth.accessToken) {
+      try {
+        const backup = await exportEncryptedBackup(vault, passphrase);
+        const result = await uploadSnapshot(backup, {
+          accessToken: auth.accessToken,
+          vaultToken: vault.syncToken,
+        });
+        if (result.ok) {
+          vault.settings = {
+            ...vault.settings,
+            lastSyncAt: new Date().toISOString(),
+            syncEnabled: true,
+          };
+          await saveSettings(vault.key, vault.meta.vaultId, vault.settings);
+        }
+      } catch {
+        // Local vault is still created if the first copy fails.
+      }
+    }
     publish(vault);
     setStatus("unlocked");
-  }, [publish]);
+  }, [auth.accessToken, publish]);
 
   const unlock = useCallback(async (passphrase: string) => {
     setError(null);
@@ -424,6 +483,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       draft,
       settings,
       integrity,
+      cloudCopy,
       setup,
       unlock,
       lock,
@@ -442,6 +502,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       restoreBackup,
       syncNow,
       restoreFromCloud,
+      retryCloudCopy,
       retryTimestamp,
     }),
     [
@@ -453,6 +514,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       draft,
       settings,
       integrity,
+      cloudCopy,
       setup,
       unlock,
       lock,
@@ -471,6 +533,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       restoreBackup,
       syncNow,
       restoreFromCloud,
+      retryCloudCopy,
       retryTimestamp,
     ],
   );
