@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import path from "node:path";
 
 test.setTimeout(180_000);
@@ -6,12 +6,16 @@ test.setTimeout(180_000);
 const PASS = "test-passphrase-ok";
 const fixture = path.join(__dirname, "fixtures", "note.png");
 
-async function createVault(page: Page) {
+async function createVault(page: Page, request: APIRequestContext) {
+  const email = `app-${Date.now()}@example.com`;
+  const seeded = await request.post("http://127.0.0.1:4177/e2e/seed", {
+    data: { email, password: "account-pass-ok" },
+  });
+  expect(seeded.ok()).toBeTruthy();
   await page.goto("/");
   await expect(page.getByTestId("account-email")).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: "docs/screenshots/lock.png", fullPage: true });
-  await page.getByRole("radio", { name: "Create account" }).click();
-  await page.getByTestId("account-email").fill(`app-${Date.now()}@example.com`);
+  await page.getByTestId("account-email").fill(email);
   await page.getByTestId("account-password").fill("account-pass-ok");
   await page.getByTestId("account-submit").click();
   await expect(page.getByTestId("setup-name")).toBeVisible({ timeout: 15_000 });
@@ -23,8 +27,8 @@ async function createVault(page: Page) {
 }
 
 test.describe("TrueStatement v1", () => {
-  test("create, attach, seal, integrity, pdf, and backdated attestation", async ({ page }) => {
-    await createVault(page);
+  test("create, attach, seal, integrity, pdf, and backdated attestation", async ({ page, request }) => {
+    await createVault(page, request);
     await page.screenshot({ path: "docs/screenshots/timeline-empty.png", fullPage: true });
 
     await page.getByTestId("new-entry").click();

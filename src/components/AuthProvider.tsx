@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import type { PublicSupabaseConfig } from "@/lib/supabase/env";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
-import { AUTH_FAILED, AUTH_UNAVAILABLE } from "@/lib/auth-messages";
+import { AUTH_UNAVAILABLE, authMessageFromError } from "@/lib/auth-messages";
 import { loadPublicConfig, type PublicConfigResult } from "@/lib/public-config";
 import { signOutAndClear } from "@/lib/sign-out";
 import { AuthContext, type AuthContextValue, type AuthStatus, type AuthUser } from "./AuthContext";
@@ -132,36 +132,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return `${window.location.origin}${path}`;
   }, []);
 
-  const signUp = useCallback<AuthContextValue["signUp"]>(
-    async (email, password) => {
-      if (!client) throw new Error(AUTH_UNAVAILABLE);
-      setError(null);
-      const { data, error: signError } = await client.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: redirectTo("/auth/callback") },
-      });
-      if (signError) {
-        setError(AUTH_FAILED);
-        throw new Error(AUTH_FAILED);
-      }
-      if (!data.session) {
-        return "confirm";
-      }
-      applySession(data.session, false);
-      return "ok";
-    },
-    [applySession, client, redirectTo],
-  );
-
   const signIn = useCallback<AuthContextValue["signIn"]>(
     async (email, password) => {
       if (!client) throw new Error(AUTH_UNAVAILABLE);
       setError(null);
       const { data, error: signError } = await client.auth.signInWithPassword({ email, password });
       if (signError) {
-        setError(AUTH_FAILED);
-        throw new Error(AUTH_FAILED);
+        const message = authMessageFromError(signError);
+        setError(message);
+        throw new Error(message);
       }
       applySession(data.session, false);
     },
@@ -189,8 +168,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         redirectTo: redirectTo("/auth/callback?type=recovery"),
       });
       if (resetError) {
-        setError(AUTH_FAILED);
-        throw new Error(AUTH_FAILED);
+        const message = authMessageFromError(resetError);
+        setError(message);
+        throw new Error(message);
       }
     },
     [client, redirectTo],
@@ -202,8 +182,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setError(null);
       const { error: updateError } = await client.auth.updateUser({ password });
       if (updateError) {
-        setError(AUTH_FAILED);
-        throw new Error(AUTH_FAILED);
+        const message = authMessageFromError(updateError);
+        setError(message);
+        throw new Error(message);
       }
       setStatus("signed-in");
     },
@@ -217,7 +198,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       accessToken,
       error,
-      signUp,
       signIn,
       signOut,
       resetPassword,
@@ -231,7 +211,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       accessToken,
       error,
-      signUp,
       signIn,
       signOut,
       resetPassword,

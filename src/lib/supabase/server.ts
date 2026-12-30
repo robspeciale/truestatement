@@ -1,25 +1,30 @@
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { NextResponse, type NextRequest } from "next/server";
 import { publicSupabaseConfig } from "./env";
 
-/** Request-scoped server client. Never pass a secret key here. */
-export async function createServerSupabase() {
+/** Redirect on the Host the browser used (127.0.0.1 vs localhost must match cookies). */
+export function redirectOnRequestHost(request: NextRequest, path: string): NextResponse {
+  const host = request.headers.get("host") ?? request.nextUrl.host;
+  const proto = request.nextUrl.protocol === "https:" ? "https" : "http";
+  return NextResponse.redirect(new URL(path, `${proto}://${host}`));
+}
+
+/** Auth client that writes session cookies onto a Route Handler redirect. */
+export function createRouteSupabase(request: NextRequest, response: NextResponse) {
   const config = publicSupabaseConfig();
   if (!config) {
     return null;
   }
-  const cookieStore = await cookies();
+  const secure = request.nextUrl.protocol === "https:";
   return createServerClient(config.url, config.publishableKey, {
     cookies: {
       getAll() {
-        return cookieStore.getAll();
+        return request.cookies.getAll();
       },
       setAll(cookiesToSet) {
-        try {
-          cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options));
-        } catch {
-          // Called from a Server Component. Proxy refreshes the session.
-        }
+        cookiesToSet.forEach(({ name, value, options }) => {
+          response.cookies.set(name, value, { ...options, secure, httpOnly: false, path: "/" });
+        });
       },
     },
   });

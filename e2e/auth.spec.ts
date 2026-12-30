@@ -1,8 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const ACCOUNT_PASSWORD = "account-pass-ok";
 const VAULT_PASS = "test-passphrase-ok";
 const HASH = "a".repeat(64);
+const MOCK = "http://127.0.0.1:4177";
 
 function uniqueEmail(label: string) {
   return `${label}-${Date.now()}@example.com`;
@@ -12,10 +13,24 @@ async function waitForAccount(page: Page) {
   await expect(page.getByTestId("account-email")).toBeVisible({ timeout: 30_000 });
 }
 
-async function signUp(page: Page, email: string) {
-  await page.getByRole("radio", { name: "Create account" }).click();
+async function seedUser(request: APIRequestContext, email: string, password = ACCOUNT_PASSWORD) {
+  const res = await request.post(`${MOCK}/e2e/seed`, {
+    data: { email, password },
+  });
+  expect(res.ok()).toBeTruthy();
+  return (await res.json()) as { access_token: string; user: { id: string } };
+}
+
+async function seedInvitedUser(request: APIRequestContext, email: string, tokenHash: string) {
+  const res = await request.post(`${MOCK}/e2e/seed`, {
+    data: { email, invited: true, token_hash: tokenHash },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+async function signIn(page: Page, email: string, password = ACCOUNT_PASSWORD) {
   await page.getByTestId("account-email").fill(email);
-  await page.getByTestId("account-password").fill(ACCOUNT_PASSWORD);
+  await page.getByTestId("account-password").fill(password);
   await page.getByTestId("account-submit").click();
 }
 
@@ -28,10 +43,11 @@ async function fillCreateVault(page: Page) {
   await expect(page.getByRole("heading", { name: "Log" })).toBeVisible({ timeout: 30_000 });
 }
 
-async function signUpAndCreateVault(page: Page, email: string) {
+async function seedSignInAndCreateVault(page: Page, request: APIRequestContext, email: string) {
+  await seedUser(request, email);
   await page.goto("/");
   await waitForAccount(page);
-  await signUp(page, email);
+  await signIn(page, email);
   await fillCreateVault(page);
 }
 
@@ -63,27 +79,22 @@ test.describe("email/password account", () => {
   });
 
   test("direct PostgREST as authenticated is denied", async ({ request }) => {
-    const signup = await request.post("http://127.0.0.1:4177/auth/v1/signup", {
-      headers: { apikey: "sb_publishable_e2e", "content-type": "application/json" },
-      data: { email: uniqueEmail("rest"), password: ACCOUNT_PASSWORD },
-    });
-    expect(signup.ok()).toBeTruthy();
-    const session = (await signup.json()) as { access_token: string; user: { id: string } };
-    const rest = await request.post("http://127.0.0.1:4177/rest/v1/vault_owners", {
+    const seeded = await seedUser(request, uniqueEmail("rest"));
+    const rest = await request.post(`${MOCK}/rest/v1/vault_owners`, {
       headers: {
         apikey: "sb_publishable_e2e",
-        authorization: `Bearer ${session.access_token}`,
+        authorization: `Bearer ${seeded.access_token}`,
         "content-type": "application/json",
       },
       data: {
-        user_id: session.user.id,
+        user_id: seeded.user.id,
         vault_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       },
     });
     expect(rest.status()).toBe(403);
   });
 
-  test("fresh device shows email/password first and never flashes create vault", async ({ page }) => {
+  test("fresh device shows sign-in only and never flashes create vault", async ({ page }) => {
     await page.route("**/api/public-config", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 800));
       await route.continue();
@@ -94,8 +105,10 @@ test.describe("email/password account", () => {
     await waitForAccount(page);
     await expect(page.getByTestId("account-forms")).toBeVisible();
     await expect(page.getByTestId("create-vault")).toHaveCount(0);
-    await expect(page.getByRole("radio", { name: "Sign in" })).toBeVisible();
-    await expect(page.getByRole("radio", { name: "Create account" })).toBeVisible();
+    await expect(page.getByText(/access is by invitation only/i)).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Create account" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Create account" })).toHaveCount(0);
+    await expect(page.getByTestId("account-submit")).toHaveText("Sign in");
     await expect(page.getByTestId("account-forgot")).toBeVisible();
   });
 
@@ -138,9 +151,10 @@ test.describe("email/password account", () => {
     test.skip(!body.supabase, "Auth env is not configured for this e2e server.");
 
     const email = uniqueEmail("nobackup");
+    await seedUser(request, email);
     await page.goto("/");
     await waitForAccount(page);
-    await signUp(page, email);
+    await signIn(page, email);
     await expect(page.getByTestId("setup-name")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("cloud-passphrase")).toHaveCount(0);
     await expect(page.getByTestId("signed-in-email")).toContainText(email);
@@ -153,15 +167,36 @@ test.describe("email/password account", () => {
     await expect(page.getByRole("switch", { name: "Encrypted online copy" })).toHaveAttribute("aria-checked", "true");
   });
 
-  test("email confirmation message stays on the account screen", async ({ page, request }) => {
+  test("invite link opens set-password and signs in", async ({ page, request }) => {
     const config = await request.get("/api/public-config");
     const body = (await config.json()) as { supabase: { url: string } | null };
     test.skip(!body.supabase, "Auth env is not configured for this e2e server.");
 
+    const email = uniqueEmail("invite");
+    const tokenHash = `invite-${Date.now()}`;
+    await seedInvitedUser(request, email, tokenHash);
+    await page.goto(`/auth/confirm?token_hash=${tokenHash}&type=invite`);
+    await expect(page.getByRole("heading", { name: "Welcome, set your password" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.getByTestId("recovery-password").fill(ACCOUNT_PASSWORD);
+    await page.getByTestId("recovery-password-confirm").fill(ACCOUNT_PASSWORD);
+    await page.getByTestId("recovery-submit").click();
+    await expect(page.getByTestId("setup-name")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("signed-in-email")).toContainText(email);
+  });
+
+  test("wrong password shows a clear error without creating an account", async ({ page, request }) => {
+    const config = await request.get("/api/public-config");
+    const body = (await config.json()) as { supabase: { url: string } | null };
+    test.skip(!body.supabase, "Auth env is not configured for this e2e server.");
+
+    const email = uniqueEmail("wrongpw");
+    await seedUser(request, email);
     await page.goto("/");
     await waitForAccount(page);
-    await signUp(page, `wait${Date.now()}+confirm@example.com`);
-    await expect(page.getByTestId("account-message")).toContainText(/check your email/i);
+    await signIn(page, email, "not-the-right-password");
+    await expect(page.getByTestId("account-message")).toContainText(/email or password is incorrect/i);
     await expect(page.getByTestId("setup-name")).toHaveCount(0);
   });
 
@@ -173,7 +208,7 @@ test.describe("email/password account", () => {
     const email = uniqueEmail("restore");
     const first = await browser.newContext();
     const page1 = await first.newPage();
-    await signUpAndCreateVault(page1, email);
+    await seedSignInAndCreateVault(page1, request, email);
     await first.close();
 
     const second = await browser.newContext();
@@ -204,7 +239,7 @@ test.describe("email/password account", () => {
     const destEmail = uniqueEmail("filedst");
     const first = await browser.newContext();
     const page1 = await first.newPage();
-    await signUpAndCreateVault(page1, sourceEmail);
+    await seedSignInAndCreateVault(page1, request, sourceEmail);
     await page1.getByTestId("new-entry").click();
     await page1.getByTestId("entry-body").fill("Restored from a file backup.");
     await page1.getByTestId("review-and-seal").click();
@@ -223,9 +258,10 @@ test.describe("email/password account", () => {
 
     const second = await browser.newContext();
     const page2 = await second.newPage();
+    await seedUser(request, destEmail);
     await page2.goto("/");
     await waitForAccount(page2);
-    await signUp(page2, destEmail);
+    await signIn(page2, destEmail);
     await expect(page2.getByTestId("setup-name")).toBeVisible({ timeout: 15_000 });
     await page2.getByTestId("setup-file-restore-toggle").click();
     await expect(page2.getByTestId("create-vault")).toHaveCount(0);
@@ -282,9 +318,10 @@ test.describe("email/password account", () => {
     });
 
     const email = uniqueEmail("signoutsetup");
+    await seedUser(request, email);
     await page.goto("/");
     await waitForAccount(page);
-    await signUp(page, email);
+    await signIn(page, email);
     await expect(page.getByTestId("setup-name")).toBeVisible({ timeout: 15_000 });
     await page.getByTestId("setup-name").fill("Rob");
     await page.getByTestId("passphrase").fill(VAULT_PASS);
@@ -295,7 +332,7 @@ test.describe("email/password account", () => {
     releaseUpload();
     await expect(page.getByRole("heading", { name: "Log" })).toHaveCount(0);
     await expect(
-      page.getByText(/your record is locked|sign in or create an account/i),
+      page.getByText(/your record is locked|access is by invitation only/i),
     ).toBeVisible({ timeout: 15_000 });
   });
 
@@ -305,7 +342,7 @@ test.describe("email/password account", () => {
     test.skip(!body.supabase, "Auth env is not configured for this e2e server.");
 
     const email = uniqueEmail("cycle");
-    await signUpAndCreateVault(page, email);
+    await seedSignInAndCreateVault(page, request, email);
     await page.getByTestId("tab-you").click();
     await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
     await expect(page.getByTestId("account-signout")).toBeVisible();
