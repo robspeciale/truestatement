@@ -10,6 +10,7 @@ const users = new Map();
 const sessions = new Map();
 const owners = new Map();
 const objects = new Map();
+const invites = new Map();
 
 function send(res, status, body, extra = {}) {
   const json = typeof body === "string" ? body : JSON.stringify(body);
@@ -71,10 +72,12 @@ function isServiceRole(req) {
 
 function sessionBody(user) {
   const access = jwtFor(user);
+  const now = Math.floor(Date.now() / 1000);
   return {
     access_token: access,
     token_type: "bearer",
     expires_in: 3600,
+    expires_at: now + 3600,
     refresh_token: `refresh-${user.id}`,
     user: { id: user.id, email: user.email, aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {} },
   };
@@ -101,26 +104,47 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === "/auth/v1/settings" && req.method === "GET") {
-      send(res, 200, { disable_signup: false, mailer_autoconfirm: true, external: {} });
+      send(res, 200, { disable_signup: true, mailer_autoconfirm: true, external: {} });
       return;
     }
-    if (url.pathname === "/auth/v1/signup" && req.method === "POST") {
+    if (url.pathname === "/e2e/seed" && req.method === "POST") {
       const email = String(json.email || "").toLowerCase();
-      const password = String(json.password || "");
-      if (!email || password.length < 6) {
+      if (!email) {
         send(res, 400, { error: "invalid", msg: "invalid" });
         return;
       }
-      const user = { id: crypto.randomUUID(), email, password };
+      const user = users.get(email) ?? { id: crypto.randomUUID(), email, password: "" };
+      if (json.password) {
+        user.password = String(json.password);
+      }
       users.set(email, user);
-      if (email.includes("+confirm@")) {
-        send(res, 200, {
-          user: { id: user.id, email: user.email, aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {} },
-          session: null,
-        });
+      if (json.invited && json.token_hash) {
+        invites.set(String(json.token_hash), email);
+        send(res, 200, { user: { id: user.id, email: user.email } });
         return;
       }
       send(res, 200, sessionBody(user));
+      return;
+    }
+    if (url.pathname === "/auth/v1/signup" && req.method === "POST") {
+      send(res, 403, { error: "signup_disabled", msg: "Signups not allowed for this instance" });
+      return;
+    }
+    if (url.pathname === "/auth/v1/verify" && req.method === "POST") {
+      const type = String(json.type || "");
+      const tokenHash = String(json.token_hash || "");
+      const email = invites.get(tokenHash);
+      if ((type === "invite" || type === "recovery") && email) {
+        const user = users.get(email);
+        if (!user) {
+          send(res, 403, { error: "otp_expired", msg: "Email link is invalid or has expired" });
+          return;
+        }
+        invites.delete(tokenHash);
+        send(res, 200, sessionBody(user));
+        return;
+      }
+      send(res, 403, { error: "otp_expired", msg: "Email link is invalid or has expired" });
       return;
     }
     if (url.pathname === "/auth/v1/token" && req.method === "POST") {
@@ -138,8 +162,14 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const user = users.get(email);
-      if (!user || user.password !== password) {
-        send(res, 400, { error_description: "Invalid login credentials" });
+      if (!user || !user.password || user.password !== password) {
+        send(res, 400, {
+          error: "invalid_grant",
+          error_description: "Invalid login credentials",
+          msg: "Invalid login credentials",
+          code: "invalid_credentials",
+          error_code: "invalid_credentials",
+        });
         return;
       }
       send(res, 200, sessionBody(user));
@@ -169,7 +199,17 @@ const server = http.createServer(async (req, res) => {
         send(res, 401, { message: "invalid claim" });
         return;
       }
-      if (json.password) user.password = String(json.password);
+      if (json.password) {
+        const next = String(json.password);
+        if (next.length < 12) {
+          send(res, 422, {
+            msg: "Password should be at least 12 characters",
+            code: "weak_password",
+          });
+          return;
+        }
+        user.password = next;
+      }
       send(res, 200, { id: user.id, email: user.email });
       return;
     }

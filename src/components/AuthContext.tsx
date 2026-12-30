@@ -22,7 +22,6 @@ export interface AuthContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   error: string | null;
-  signUp: (email: string, password: string) => Promise<"ok" | "confirm">;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;

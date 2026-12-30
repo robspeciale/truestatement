@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import { AppShell } from "./AppShell";
 import { AuthLoading } from "./AuthLoading";
@@ -27,7 +28,9 @@ function Gate({ children }: { children: React.ReactNode }) {
   if (auth.status === "recovery" || (pathname.startsWith("/auth/update-password") && auth.status !== "signed-in")) {
     return (
       <ThemeProvider appearance={appearance}>
-        <RecoveryScreen />
+        <Suspense fallback={<AuthLoading />}>
+          <RecoveryScreen />
+        </Suspense>
       </ThemeProvider>
     );
   }

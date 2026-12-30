@@ -1,5 +1,5 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { createServerSupabase } from "@/lib/supabase/server";
+import { type NextRequest } from "next/server";
+import { createRouteSupabase, redirectOnRequestHost } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -22,15 +22,16 @@ export async function GET(request: NextRequest) {
   const type = request.nextUrl.searchParams.get("type");
   const next = safeNext(request, type === "recovery" ? "/auth/update-password" : "/");
   if (!code) {
-    return NextResponse.redirect(new URL("/auth/error", request.url));
+    return redirectOnRequestHost(request, "/auth/error");
   }
-  const supabase = await createServerSupabase();
+  const success = redirectOnRequestHost(request, next);
+  const supabase = createRouteSupabase(request, success);
   if (!supabase) {
-    return NextResponse.redirect(new URL("/auth/error", request.url));
+    return redirectOnRequestHost(request, "/auth/error");
   }
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
-    return NextResponse.redirect(new URL("/auth/error", request.url));
+    return redirectOnRequestHost(request, "/auth/error");
   }
-  return NextResponse.redirect(new URL(next, request.url));
+  return success;
 }
